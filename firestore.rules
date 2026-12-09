@@ -1,0 +1,124 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signed() { return request.auth != null; }
+    function member(g) { return signed() && exists(/databases/$(database)/documents/groups/$(g)/members/$(request.auth.uid)); }
+    function owner(g) { return signed() && get(/databases/$(database)/documents/groups/$(g)).data.ownerUid == request.auth.uid; }
+    function admin(g) { return member(g) && (owner(g) || get(/databases/$(database)/documents/groups/$(g)/members/$(request.auth.uid)).data.role == 'admin'); }
+    function smallString(s,n) { return s is string && s.size() > 0 && s.size() <= n; }
+    function validStat(s) {
+      return s.keys().hasOnly(['lane','tier','division','lp','preferred'])
+        && s.keys().hasAll(['lane','tier','division','lp','preferred'])
+        && s.lane in ['top','jungle','mid','adc','support'] && s.preferred is bool
+        && s.tier in ['아이언','브론즈','실버','골드','플래티넘','에메랄드','다이아몬드','마스터','그랜드마스터','챌린저']
+        && s.division is int && s.division >= 1 && s.division <= 4
+        && s.lp is number && s.lp >= 0 && s.lp <= 3000;
+    }
+    function validStats(s) {
+      return s is list && s.size() >= 1 && s.size() <= 5 && validStat(s[0])
+        && (s.size()<2 || (validStat(s[1]) && s[1].lane != s[0].lane))
+        && (s.size()<3 || (validStat(s[2]) && s[2].lane != s[0].lane && s[2].lane != s[1].lane))
+        && (s.size()<4 || (validStat(s[3]) && s[3].lane != s[0].lane && s[3].lane != s[1].lane && s[3].lane != s[2].lane))
+        && (s.size()<5 || (validStat(s[4]) && s[4].lane != s[0].lane && s[4].lane != s[1].lane && s[4].lane != s[2].lane && s[4].lane != s[3].lane));
+    }
+    function validPlayer(d) {
+      return d.keys().hasOnly(['name','stats','ownerUid','updatedBy','updatedAt','archived'])
+        && d.keys().hasAll(['name','stats','ownerUid','updatedBy','updatedAt','archived'])
+        && smallString(d.name,30) && validStats(d.stats) && d.archived is bool
+        && (d.ownerUid == null || d.ownerUid is string)
+        && d.updatedBy == request.auth.uid && d.updatedAt is number;
+    }
+    match /groups/{g} {
+      allow read: if member(g);
+      allow create: if signed() && request.resource.data.keys().hasOnly(['name','ownerUid','createdAt'])
+        && request.resource.data.ownerUid == request.auth.uid && smallString(request.resource.data.name,40)
+        && request.resource.data.createdAt is number;
+      allow update: if admin(g) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name']) && smallString(request.resource.data.name,40);
+      allow delete: if false;
+      match /members/{uid} {
+        allow get: if signed() && (request.auth.uid == uid || member(g));
+        allow list: if member(g);
+        allow create: if signed() && uid == request.auth.uid
+          && request.resource.data.keys().hasOnly(['uid','role','profileId','displayName','joinedAt','inviteCode'])
+          && request.resource.data.uid == uid && request.resource.data.profileId == null
+          && smallString(request.resource.data.displayName,100) && request.resource.data.joinedAt is number
+          && ((getAfter(/databases/$(database)/documents/groups/$(g)).data.ownerUid == uid && request.resource.data.role == 'admin')
+            || (request.resource.data.role == 'member'
+              && get(/databases/$(database)/documents/invites/$(request.resource.data.inviteCode)).data.groupId == g
+              && get(/databases/$(database)/documents/invites/$(request.resource.data.inviteCode)).data.active == true
+              && get(/databases/$(database)/documents/invites/$(request.resource.data.inviteCode)).data.expiresAt > request.time.toMillis()));
+        allow update: if member(g) && (
+          (owner(g) && uid != get(/databases/$(database)/documents/groups/$(g)).data.ownerUid
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role']) && request.resource.data.role in ['admin','member'])
+          || (admin(g) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['profileId'])
+            && getAfter(/databases/$(database)/documents/groups/$(g)/players/$(request.resource.data.profileId)).data.ownerUid == uid)
+          || (uid == request.auth.uid && resource.data.profileId == null
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['profileId'])
+            && getAfter(/databases/$(database)/documents/groups/$(g)/players/$(request.resource.data.profileId)).data.ownerUid == uid));
+        allow delete: if false;
+      }
+      match /players/{p} {
+        allow read: if member(g);
+        allow create: if member(g) && validPlayer(request.resource.data)
+          && (admin(g) || (request.resource.data.ownerUid == request.auth.uid
+            && getAfter(/databases/$(database)/documents/groups/$(g)/members/$(request.auth.uid)).data.profileId == p));
+        allow update: if member(g) && validPlayer(request.resource.data)
+          && (admin(g) || (resource.data.ownerUid == request.auth.uid
+            && request.resource.data.ownerUid == resource.data.ownerUid
+            && request.resource.data.archived == resource.data.archived));
+        allow delete: if false;
+      }
+      match /matches/{m} {
+        allow read: if member(g);
+        allow create: if admin(g) && request.resource.data.keys().hasOnly(['blue','red','metrics','createdAt','result','updatedBy','mode'])
+          && request.resource.data.blue is list && request.resource.data.blue.size() == 5
+          && request.resource.data.red is list && request.resource.data.red.size() == 5
+          && request.resource.data.createdAt is number && request.resource.data.updatedBy == request.auth.uid
+          && request.resource.data.result == null;
+        allow update: if admin(g) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['result','updatedBy'])
+          && request.resource.data.updatedBy == request.auth.uid && request.resource.data.result in ['blue','red',null];
+        allow delete: if false;
+      }
+      match /claims/{uid} {
+        allow read: if member(g);
+        allow create: if member(g) && request.auth.uid == uid && request.resource.data.keys().hasOnly(['uid','playerId','status','createdAt'])
+          && request.resource.data.uid == uid && request.resource.data.status == 'pending'
+          && request.resource.data.createdAt is number
+          && get(/databases/$(database)/documents/groups/$(g)/players/$(request.resource.data.playerId)).data.ownerUid == null
+          && get(/databases/$(database)/documents/groups/$(g)/members/$(uid)).data.profileId == null;
+        allow update: if (admin(g) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+          && request.resource.data.status in ['approved','rejected'])
+          || (member(g) && request.auth.uid == uid && resource.data.status == 'rejected'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['playerId','status','createdAt'])
+          && request.resource.data.status == 'pending' && request.resource.data.createdAt is number
+          && get(/databases/$(database)/documents/groups/$(g)/players/$(request.resource.data.playerId)).data.ownerUid == null
+          && get(/databases/$(database)/documents/groups/$(g)/members/$(uid)).data.profileId == null);
+        allow delete: if false;
+      }
+      match /activity/{a} {
+        allow read: if member(g);
+        allow create: if member(g) && request.resource.data.keys().hasOnly(['text','actorUid','createdAt'])
+          && request.resource.data.actorUid == request.auth.uid && smallString(request.resource.data.text,200) && request.resource.data.createdAt is number;
+        allow update, delete: if false;
+      }
+    }
+    match /invites/{code} {
+      allow get: if signed();
+      allow list: if false;
+      allow create: if signed() && request.resource.data.keys().hasOnly(['groupId','name','createdBy','expiresAt','active'])
+        && admin(request.resource.data.groupId) && request.resource.data.createdBy == request.auth.uid
+        && smallString(request.resource.data.name,40) && request.resource.data.active == true
+        && request.resource.data.expiresAt > request.time.toMillis()
+        && request.resource.data.expiresAt <= request.time.toMillis() + 604801000;
+      allow update: if admin(resource.data.groupId) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active']) && request.resource.data.active == false;
+      allow delete: if false;
+    }
+    match /users/{uid}/groups/{g} {
+      allow read: if signed() && uid == request.auth.uid;
+      allow create, update: if signed() && uid == request.auth.uid
+        && existsAfter(/databases/$(database)/documents/groups/$(g)/members/$(uid))
+        && request.resource.data.keys().hasOnly(['name','joinedAt']) && smallString(request.resource.data.name,40) && request.resource.data.joinedAt is number;
+      allow delete: if false;
+    }
+  }
+}
