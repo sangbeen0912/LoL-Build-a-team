@@ -12,6 +12,7 @@
 - 같은 라인 양 팀 교환 및 전력 재계산, 조건 위반 방지, 결과 복사
 - 경기 확정 당시 스냅샷, 승패 기록, 변경 기록
 - Google / 이메일 로그인, 모임 생성, 만료되는 초대 코드
+- 닉네임·비밀번호 확인을 포함한 회원가입, 이메일 확인 메일, 비밀번호 재설정, 로그인 상태 유지 및 로그아웃
 - 운영자 확인 후 기존 프로필과 계정 연결, 본인 스탯 편집
 - 모임장 / 운영자 / 일반 멤버 권한과 Firestore 보안 규칙
 - 멤버 보관·복원, 데이터 JSON 내보내기, 체험 명단 가져오기
@@ -52,9 +53,15 @@ node scripts/serve.mjs dist
 }
 ```
 
-배포 명령: `firebase deploy --only firestore --project PROJECT_ID`. Firebase CLI가 설치·인증된 환경에서 실행합니다.
+배포 명령: `npx -y firebase-tools@latest deploy --only firestore --project PROJECT_ID`. Firebase CLI가 설치·인증된 환경에서 실행합니다.
 
 ## Cloudflare 배포
+
+현재 운영 주소는 `https://lol-build-a-team.pages.dev/`입니다. 기존 `lol-build-a-team` Pages 프로젝트는 **Direct Upload** 방식입니다. GitHub 푸시 후 테스트·빌드를 통과한 `dist/` 내용물을 ZIP으로 묶어 해당 프로젝트에 새 프로덕션 배포로 업로드합니다. GitHub Actions는 검사만 수행하며 배포를 자동 실행하지 않습니다.
+
+현재 Firebase 프로젝트는 `lol-teambuild-d265e`, Enterprise 네이티브 데이터베이스 ID는 `default`, 위치는 `asia-northeast3`입니다. 실시간 공동 편집을 위해 Core API와 실시간 리스너를 사용합니다. Firebase 공개 웹 설정의 `databaseId`에 `default`를 지정합니다. 실제 웹 설정은 커밋하지 않는 `firebase.config.local.json`에서 읽습니다.
+
+새 Git 연동 프로젝트로 운영할 때의 빌드 설정은 아래와 같습니다.
 
 Cloudflare Pages에 GitHub 저장소를 연결합니다.
 

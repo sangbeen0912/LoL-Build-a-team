@@ -9,3 +9,7 @@
 - For requested changes, implement, run appropriate tests, build, push, and verify Cloudflare deployment. The user authorizes this workflow.
 - The user chooses each commit message. For the initial implementation use exactly `팀빌드 프로토 타입 생성`.
 - Never commit credentials, service-account keys, local Firebase config, generated dist files, or work files.
+- Firebase project: `lol-teambuild-d265e`; Enterprise native database: `default`; location: `asia-northeast3`; realtime updates enabled.
+- Production: `https://lol-build-a-team.pages.dev/`. Cloudflare account: `d1855e6cf036d2a12f1c4be8972b5e2f`; Pages project: `lol-build-a-team`.
+- This Pages project uses Direct Upload. After pushing, build with the ignored local Firebase web config and upload the contents of `dist/` as a ZIP to the existing project. Preserve the production URL. GitHub Actions runs tests/builds; it does not deploy automatically.
+- Preserve Google + email/password sign-in, Korean account recovery messages, Firebase-managed session persistence, and account/group subscription isolation.

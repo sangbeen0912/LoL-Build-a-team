@@ -1,22 +1,33 @@
 // Only Firebase's public web configuration belongs in the browser. No Admin SDK keys.
 export class CloudStore {
-  constructor(onAuth, onData, onError) { this.onAuth=onAuth; this.onData=onData; this.onError=onError; this.unsub=[]; }
+  constructor(onAuth, onData, onError) { this.onAuth=onAuth; this.onData=onData; this.onError=onError; this.unsub=[]; this.watchVersion=0; }
   async init() {
     const response = await fetch('./firebase.config.json', {cache:'no-store'});
+    if (!response.ok) throw new Error('Firebase 설정을 불러오지 못했어요.');
     this.config = await response.json();
     if (!this.config.apiKey || !this.config.projectId) return false;
     const version = '13.4.0';
     const [app, auth, db] = await Promise.all(['app','auth','firestore'].map(name=>import(`https://www.gstatic.com/firebasejs/${version}/firebase-${name}.js`)));
-    this.a=auth; this.f=db; this.app=app.initializeApp(this.config); this.auth=auth.getAuth(this.app); this.db=db.getFirestore(this.app);
-    auth.onAuthStateChanged(this.auth, user=>{this.user=user; if(!user)this.stop(); this.onAuth(user);});
+    const {databaseId,...appConfig}=this.config;
+    this.a=auth; this.f=db; this.app=app.initializeApp(appConfig); this.auth=auth.getAuth(this.app); this.auth.languageCode='ko'; this.db=databaseId ? db.getFirestore(this.app,databaseId) : db.getFirestore(this.app);
+    await auth.setPersistence(this.auth,auth.browserLocalPersistence);
+    auth.onAuthStateChanged(this.auth, user=>{this.user=user; if(!user)this.stop(); Promise.resolve(this.onAuth(user)).catch(this.onError);});
     return true;
   }
-  async googleLogin() { return this.a.signInWithPopup(this.auth,new this.a.GoogleAuthProvider()); }
-  async emailLogin(email,password,signup=false) {
-    return signup ? this.a.createUserWithEmailAndPassword(this.auth,email,password) : this.a.signInWithEmailAndPassword(this.auth,email,password);
+  async googleLogin() { const provider=new this.a.GoogleAuthProvider(); provider.setCustomParameters({prompt:'select_account'}); return this.a.signInWithPopup(this.auth,provider); }
+  async emailLogin(email,password,signup=false,displayName='') {
+    const result=signup ? await this.a.createUserWithEmailAndPassword(this.auth,email.trim(),password) : await this.a.signInWithEmailAndPassword(this.auth,email.trim(),password);
+    if(signup) {
+      await this.a.updateProfile(result.user,{displayName:displayName.trim()});
+      try { await this.a.sendEmailVerification(result.user); result.verificationSent=true; }
+      catch { result.verificationSent=false; }
+    }
+    return result;
   }
+  async resetPassword(email) { try { await this.a.sendPasswordResetEmail(this.auth,email.trim()); } catch(error) { if(error.code!=='auth/user-not-found')throw error; } }
+  async resendVerification() { if(this.auth.currentUser&&!this.auth.currentUser.emailVerified) await this.a.sendEmailVerification(this.auth.currentUser); }
   async logout() { return this.a.signOut(this.auth); }
-  stop() { this.unsub.forEach(fn=>fn()); this.unsub=[]; this.groupId=null; this.role=null; }
+  stop() { this.watchVersion++; this.unsub.forEach(fn=>fn()); this.unsub=[]; this.groupId=null; this.role=null; }
   ref(...parts) { return this.f.doc(this.db,...parts); }
   async listGroups() {
     const snapshot = await this.f.getDocs(this.f.collection(this.db,'users',this.user.uid,'groups'));
@@ -44,15 +55,20 @@ export class CloudStore {
   }
   async watchGroup(id) {
     this.stop(); this.groupId=id;
+    const version=this.watchVersion, watchingUid=this.user.uid;
     const member=await this.f.getDoc(this.ref('groups',id,'members',this.user.uid));
+    const current=()=>version===this.watchVersion&&this.user?.uid===watchingUid;
+    if(!current())return false;
     if(!member.exists()) { this.groupId=null; throw new Error('이 모임에 참여할 권한이 없어요.'); }
     this.role=member.data().role;
-    this.unsub.push(this.f.onSnapshot(this.ref('groups',id),doc=>this.onData('group',doc.data()),this.onError));
+    const emit=(kind,data)=>{if(current())this.onData(kind,data);},fail=error=>{if(current())this.onError(error);};
+    this.unsub.push(this.f.onSnapshot(this.ref('groups',id),doc=>emit('group',doc.data()),fail));
     for(const kind of ['players','matches','members','claims','activity']) {
       let query=this.f.collection(this.db,'groups',id,kind);
       if(kind==='activity') query=this.f.query(query,this.f.orderBy('createdAt','desc'),this.f.limit(100));
-      this.unsub.push(this.f.onSnapshot(query,s=>this.onData(kind,s.docs.map(doc=>({id:doc.id,...doc.data()}))),this.onError));
+      this.unsub.push(this.f.onSnapshot(query,s=>emit(kind,s.docs.map(doc=>({id:doc.id,...doc.data()}))),fail));
     }
+    return true;
   }
   activity(batch,text) {
     batch.set(this.ref('groups',this.groupId,'activity',crypto.randomUUID()),{text,actorUid:this.user.uid,createdAt:Date.now()});
