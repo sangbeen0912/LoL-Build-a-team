@@ -1,4 +1,9 @@
 rules_version = '2';
+// Shared groups, players and match snapshots retain their existing permissions.
+// Optional player.most3: 0..3 unique alphanumeric champion IDs (max 40 chars each).
+// users/{uid}/groups/{g}: original name/joinedAt plus optional hidden and survivorGroupId.
+// users/{uid}/preferences/workspace: only defaultGroupId (null or a visible joined group).
+// Account-only tab preferences cannot delete shared groups or modify another user's list.
 service cloud.firestore {
   match /databases/{database}/documents {
     function signed() { return request.auth != null; }
@@ -21,9 +26,30 @@ service cloud.firestore {
         && (s.size()<4 || (validStat(s[3]) && s[3].lane != s[0].lane && s[3].lane != s[1].lane && s[3].lane != s[2].lane))
         && (s.size()<5 || (validStat(s[4]) && s[4].lane != s[0].lane && s[4].lane != s[1].lane && s[4].lane != s[2].lane && s[4].lane != s[3].lane));
     }
+    // Player most3 is optional for old records: ordered unique champion IDs, max 3.
+    function validMost3(ids) {
+      return ids is list && ids.size() <= 3 && ids.toSet().size() == ids.size()
+        && (ids.size()<1 || (smallString(ids[0],40) && ids[0].matches('^[A-Za-z0-9]+$')))
+        && (ids.size()<2 || (smallString(ids[1],40) && ids[1].matches('^[A-Za-z0-9]+$')))
+        && (ids.size()<3 || (smallString(ids[2],40) && ids[2].matches('^[A-Za-z0-9]+$')));
+    }
+    // User-only preferences and tabs do not change shared group documents.
+    function ownAccount(uid) { return signed() && request.auth.uid == uid; }
+    function visibleTabAfter(uid,g) {
+      return smallString(g,128) && existsAfter(/databases/$(database)/documents/users/$(uid)/groups/$(g))
+        && getAfter(/databases/$(database)/documents/users/$(uid)/groups/$(g)).data.get('hidden',false) == false
+        && existsAfter(/databases/$(database)/documents/groups/$(g)/members/$(uid));
+    }
+    function validTab(d) {
+      return d.keys().hasOnly(['name','joinedAt','hidden','survivorGroupId']) && d.keys().hasAll(['name','joinedAt'])
+        && smallString(d.name,40) && d.joinedAt is number
+        && (!('hidden' in d) || d.hidden is bool)
+        && (!('survivorGroupId' in d) || smallString(d.survivorGroupId,128));
+    }
     function validPlayer(d) {
-      return d.keys().hasOnly(['name','stats','ownerUid','updatedBy','updatedAt','archived'])
+      return d.keys().hasOnly(['name','stats','ownerUid','updatedBy','updatedAt','archived','most3'])
         && d.keys().hasAll(['name','stats','ownerUid','updatedBy','updatedAt','archived'])
+        && (!('most3' in d) || validMost3(d.most3))
         && smallString(d.name,30) && validStats(d.stats) && d.archived is bool
         && (d.ownerUid == null || d.ownerUid is string)
         && d.updatedBy == request.auth.uid && d.updatedAt is number;
@@ -113,11 +139,25 @@ service cloud.firestore {
       allow update: if admin(resource.data.groupId) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active']) && request.resource.data.active == false;
       allow delete: if false;
     }
+    match /users/{uid}/preferences/workspace {
+      allow read: if ownAccount(uid);
+      allow create, update: if ownAccount(uid)
+        && request.resource.data.keys().hasOnly(['defaultGroupId'])
+        && request.resource.data.keys().hasAll(['defaultGroupId'])
+        && (request.resource.data.defaultGroupId == null || visibleTabAfter(uid,request.resource.data.defaultGroupId));
+      allow delete: if false;
+    }
     match /users/{uid}/groups/{g} {
-      allow read: if signed() && uid == request.auth.uid;
-      allow create, update: if signed() && uid == request.auth.uid
+      allow read: if ownAccount(uid);
+      allow create: if ownAccount(uid) && validTab(request.resource.data)
         && existsAfter(/databases/$(database)/documents/groups/$(g)/members/$(uid))
-        && request.resource.data.keys().hasOnly(['name','joinedAt']) && smallString(request.resource.data.name,40) && request.resource.data.joinedAt is number;
+        && request.resource.data.get('hidden',false) == false;
+      allow update: if ownAccount(uid) && validTab(request.resource.data)
+        && existsAfter(/databases/$(database)/documents/groups/$(g)/members/$(uid))
+        && request.resource.data.joinedAt == resource.data.joinedAt
+        && (request.resource.data.get('hidden',false) == false
+          || (request.resource.data.survivorGroupId != g && visibleTabAfter(uid,request.resource.data.survivorGroupId)
+            && getAfter(/databases/$(database)/documents/users/$(uid)/preferences/workspace).data.get('defaultGroupId',null) != g));
       allow delete: if false;
     }
   }

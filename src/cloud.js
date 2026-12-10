@@ -1,3 +1,4 @@
+import {deletionSurvivor} from './preferences.js';
 // Only Firebase's public web configuration belongs in the browser. No Admin SDK keys.
 export class CloudStore {
   constructor(onAuth, onData, onError) { this.onAuth=onAuth; this.onData=onData; this.onError=onError; this.unsub=[]; this.watchVersion=0; }
@@ -26,6 +27,34 @@ export class CloudStore {
   }
   async resetPassword(email) { try { await this.a.sendPasswordResetEmail(this.auth,email.trim()); } catch(error) { if(error.code!=='auth/user-not-found')throw error; } }
   async resendVerification() { if(this.auth.currentUser&&!this.auth.currentUser.emailVerified) await this.a.sendEmailVerification(this.auth.currentUser); }
+  async renameAccount(name) {
+    name=name.trim();if(!name||name.length>20)throw new Error('계정 이름은 1~20자로 입력해주세요.');
+    await this.a.updateProfile(this.auth.currentUser,{displayName:name});
+  }
+  async getPreferences() {
+    const doc=await this.f.getDoc(this.ref('users',this.user.uid,'preferences','workspace'));
+    return doc.exists()?doc.data():{defaultGroupId:null};
+  }
+  async pinGroup(id) {
+    const uid=this.user.uid;
+    await this.f.runTransaction(this.db,async tx=>{
+      if(id){const index=await tx.get(this.ref('users',uid,'groups',id));if(!index.exists()||index.data().hidden)throw new Error('먼저 방 탭을 복원해주세요.');}
+      tx.set(this.ref('users',uid,'preferences','workspace'),{defaultGroupId:id});
+    });
+  }
+  async deleteTab(id) {
+    const uid=this.user.uid,groups=await this.listGroups(),survivor=deletionSurvivor(groups,id);
+    await this.f.runTransaction(this.db,async tx=>{
+      const targetRef=this.ref('users',uid,'groups',id),survivorRef=this.ref('users',uid,'groups',survivor),prefsRef=this.ref('users',uid,'preferences','workspace');
+      const target=await tx.get(targetRef),other=await tx.get(survivorRef),prefs=await tx.get(prefsRef);
+      if(!target.exists()||target.data().hidden)throw new Error('이미 삭제한 탭이에요.');
+      if(!other.exists()||other.data().hidden)throw new Error('방 목록이 바뀌었어요. 다시 확인해주세요.');
+      tx.update(targetRef,{hidden:true,survivorGroupId:survivor});
+      if(!prefs.exists()||prefs.data().defaultGroupId===id)tx.set(prefsRef,{defaultGroupId:null});
+    });
+    return survivor;
+  }
+  async restoreTab(id) {await this.f.updateDoc(this.ref('users',this.user.uid,'groups',id),{hidden:false});}
   async logout() { return this.a.signOut(this.auth); }
   stop() { this.watchVersion++; this.unsub.forEach(fn=>fn()); this.unsub=[]; this.groupId=null; this.role=null; }
   ref(...parts) { return this.f.doc(this.db,...parts); }
@@ -51,6 +80,7 @@ export class CloudStore {
       batch.set(this.ref('users',uid,'groups',groupId),{name,joinedAt:now});
       await batch.commit();
     }
+    if(existing.exists()){const index=this.ref('users',uid,'groups',groupId);await this.f.setDoc(index,{name,joinedAt:existing.data().joinedAt,hidden:false},{merge:true});}
     return groupId;
   }
   async watchGroup(id) {

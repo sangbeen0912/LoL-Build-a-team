@@ -6,7 +6,7 @@
 - Support administrator-entered roster and self-entered profiles. Enforce ownership and permissions in Firestore rules, not just UI.
 - Balance using the actual assigned lane's tier. Respect registered lanes, locks, same-team and different-team constraints.
 - Preserve confirmed match snapshots when profiles change. Archive roster entries rather than erasing match history.
-- For requested changes, implement, run appropriate tests, build, push, and verify Cloudflare deployment. The user authorizes this workflow.
+- For requested changes, implement, test, build and push using the user-chosen commit message. Deploy Cloudflare only when the user also requests app updates (앱 최신화); making changes alone does not authorize deployment.
 - The user chooses each commit message. For the initial implementation use exactly `팀빌드 프로토 타입 생성`.
 - Never commit credentials, service-account keys, local Firebase config, generated dist files, or work files.
 - Firebase project: `lol-teambuild-d265e`; Enterprise native database: `default`; location: `asia-northeast3`; realtime updates enabled.

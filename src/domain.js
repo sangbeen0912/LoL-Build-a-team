@@ -1,3 +1,4 @@
+import {validateMost3} from './champions.js';
 export const LANES = [
   { id:'top', name:'탑', short:'TOP', icon:'top' },
   { id:'jungle', name:'정글', short:'JGL', icon:'jungle' },
@@ -14,12 +15,13 @@ export function points(stat) {
   return rank < 7 ? rank * 400 + (5 - Number(stat.division)) * 100 : 3000 + (rank - 7) * 300 + Number(stat.lp || 0) * .5;
 }
 export function validatePlayer(player) {
+  const mostError=validateMost3(player.most3);if(mostError)return mostError;
   if (!player.name?.trim() || player.name.trim().length > 30) return '이름은 1~30자로 입력해주세요.';
   if (!Array.isArray(player.stats) || !player.stats.length || player.stats.length > 5) return '라인을 1개 이상 등록해주세요.';
   if (new Set(player.stats.map(s => s.lane)).size !== player.stats.length) return '같은 라인은 한 번만 등록할 수 있어요.';
   for (const stat of player.stats) {
     if (!LANES.some(l => l.id === stat.lane) || !TIERS.includes(stat.tier)) return '라인과 티어를 확인해주세요.';
-    if (TIERS.indexOf(stat.tier) < 7 && ![1,2,3,4].includes(Number(stat.division))) return '티어 단계는 1~4로 입력해주세요.';
+    if (TIERS.indexOf(stat.tier) < 7 && ![1,2,3,4].includes(Number(stat.division))) return '세부 티어는 1~4로 입력해주세요.';
     if (TIERS.indexOf(stat.tier) >= 7 && (!Number.isFinite(Number(stat.lp)) || Number(stat.lp) < 0 || Number(stat.lp) > 3000)) return 'LP는 0~3000으로 입력해주세요.';
   }
   return null;

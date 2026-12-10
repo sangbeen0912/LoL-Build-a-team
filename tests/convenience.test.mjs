@@ -1,0 +1,20 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {validateMost3,addChampion,searchChampions} from '../src/champions.js';
+import {validatePlayer,demoState} from '../src/domain.js';
+import {visibleGroups,firstGroup,deletionSurvivor} from '../src/preferences.js';
+import {CloudStore} from '../src/cloud.js';
+const groups=[{id:'a',name:'원래 방',joinedAt:1},{id:'b',name:'두번째 방',joinedAt:2},{id:'c',hidden:true,joinedAt:3}];
+test('old roster records without most3 remain valid and unchanged',()=>{const p=demoState().players[0],before=structuredClone(p);assert.equal(validatePlayer(p),null);assert.deepEqual(p,before);assert.ok(!('most3' in p));});
+test('most3 accepts ordered champion IDs and rejects unknown, duplicate and excess IDs',()=>{assert.equal(validateMost3(['Ahri','Garen','Lux']),null);for(const ids of [['Ahri','Ahri'],['fake-id'],['Ahri','Garen','Lux','Zed'],null,'Ahri'])assert.ok(validateMost3(ids));assert.deepEqual(addChampion(['Ahri'],'Lux'),['Ahri','Lux']);assert.throws(()=>addChampion(['Ahri'],'Ahri'));assert.equal(searchChampions('아 리')[0].id,'Ahri');});
+test('pinning changes only display order and takes priority over last visited room',()=>{const before=structuredClone(groups);assert.deepEqual(visibleGroups(groups,'b').map(g=>g.id),['b','a']);assert.equal(firstGroup(groups,'b','a'),'b');assert.equal(firstGroup(groups,'c','a'),'a');assert.equal(firstGroup(groups,null,'missing'),'a');assert.deepEqual(groups,before);});
+test('cannot remove the final visible room or an already hidden room',()=>{assert.equal(deletionSurvivor(groups,'a'),'b');assert.throws(()=>deletionSurvivor([groups[0],groups[2]],'a'),/마지막/);assert.throws(()=>deletionSurvivor(groups,'c'),/이미/);});
+test('account rename writes Auth only, preserving group and roster names',async()=>{const store=new CloudStore();const user={uid:'u',displayName:'기존 이름'};store.auth={currentUser:user};let changed;store.a={updateProfile:async(u,value)=>{assert.equal(u,user);changed=value;}};await store.renameAccount(' 새 이름 ');assert.deepEqual(changed,{displayName:'새 이름'});for(const name of [' ','가'.repeat(21)])await assert.rejects(()=>store.renameAccount(name));});
+function fakeStore(initial){
+ const data=new Map(Object.entries(structuredClone(initial))),writes=[];const store=new CloudStore();store.user={uid:'u'};store.db={};store.ref=(...p)=>p.join('/');store.listGroups=async()=>[...data].filter(([p])=>/^users\/u\/groups\/[^/]+$/.test(p)).map(([p,d])=>({id:p.split('/').at(-1),...d}));
+ store.f={runTransaction:async(_,fn)=>{const pending=[];const tx={get:async p=>({exists:()=>data.has(p),data:()=>data.get(p)}),update:(p,d)=>pending.push([p,{...data.get(p),...d}]),set:(p,d)=>pending.push([p,d])};await fn(tx);for(const [p,d]of pending){data.set(p,d);writes.push(p);}}};return {store,data,writes};
+}
+test('tab deletion is atomic, clears a pinned deleted room, and never writes shared room data',async()=>{const {store,data,writes}=fakeStore({'users/u/groups/a':groups[0],'users/u/groups/b':groups[1],'users/u/preferences/workspace':{defaultGroupId:'a'},'groups/a':{name:'원래 방'},'groups/a/players/p':{name:'원래 멤버'}});await store.deleteTab('a');assert.equal(data.get('users/u/groups/a').hidden,true);assert.equal(data.get('users/u/preferences/workspace').defaultGroupId,null);assert.ok(writes.every(p=>p.startsWith('users/u/')));await assert.rejects(()=>store.deleteTab('b'),/마지막/);assert.equal(data.get('groups/a/players/p').name,'원래 멤버');});
+test('a survivor hidden concurrently prevents removal of another tab',async()=>{const {store,data,writes}=fakeStore({'users/u/groups/a':groups[0],'users/u/groups/b':groups[1]});store.listGroups=async()=>{data.set('users/u/groups/b',{...groups[1],hidden:true});return groups;};await assert.rejects(()=>store.deleteTab('a'),/목록이 바뀌/);assert.equal(writes.length,0);});
+
+test('first tab removal initializes account preferences without changing an existing roster',async()=>{const {store,data}=fakeStore({'users/u/groups/a':groups[0],'users/u/groups/b':groups[1]});await store.deleteTab('a');assert.deepEqual(data.get('users/u/preferences/workspace'),{defaultGroupId:null});});
