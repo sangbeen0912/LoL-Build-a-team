@@ -1,4 +1,4 @@
-import {validateMost3} from './champions.js';
+import {validateMost3,validateSignature} from './champions.js';
 export const LANES = [
   { id:'top', name:'탑', short:'TOP', icon:'top' },
   { id:'jungle', name:'정글', short:'JGL', icon:'jungle' },
@@ -15,7 +15,7 @@ export function points(stat) {
   return rank < 7 ? rank * 400 + (5 - Number(stat.division)) * 100 : 3000 + (rank - 7) * 300 + Number(stat.lp || 0) * .5;
 }
 export function validatePlayer(player) {
-  const mostError=validateMost3(player.most3);if(mostError)return mostError;
+  const mostError=validateMost3(player.most3)||validateSignature(player.signature);if(mostError)return mostError;
   if (!player.name?.trim() || player.name.trim().length > 30) return '이름은 1~30자로 입력해주세요.';
   if (!Array.isArray(player.stats) || !player.stats.length || player.stats.length > 5) return '라인을 1개 이상 등록해주세요.';
   if (new Set(player.stats.map(s => s.lane)).size !== player.stats.length) return '같은 라인은 한 번만 등록할 수 있어요.';

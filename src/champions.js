@@ -15,3 +15,7 @@ export function addChampion(ids,id) {
 }
 export const searchChampions=query=>champions.filter(c=>(c.name+c.id).toLowerCase().replaceAll(' ','').includes(query.toLowerCase().replaceAll(' ','')));
 export const championImage=id=>{const c=championById.get(id);return c?`https://ddragon.leagueoflegends.com/cdn/${championVersion}/img/champion/${c.image}`:'';};
+
+// Existing most3 values were manually selected. They remain signatures, never play records.
+export const signatureChampions=player=>player.signature??player.most3??[];
+export const validateSignature=ids=>validateMost3(ids)?.replace('모스트 챔피언','시그니쳐 챔피언')||null;

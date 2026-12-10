@@ -47,12 +47,26 @@ service cloud.firestore {
         && (!('survivorGroupId' in d) || smallString(d.survivorGroupId,128));
     }
     function validPlayer(d) {
-      return d.keys().hasOnly(['name','stats','ownerUid','updatedBy','updatedAt','archived','most3'])
+      return d.keys().hasOnly(['name','stats','ownerUid','updatedBy','updatedAt','archived','most3','signature'])
         && d.keys().hasAll(['name','stats','ownerUid','updatedBy','updatedAt','archived'])
         && (!('most3' in d) || validMost3(d.most3))
+        && (!('signature' in d) || validMost3(d.signature))
         && smallString(d.name,30) && validStats(d.stats) && d.archived is bool
         && (d.ownerUid == null || d.ownerUid is string)
         && d.updatedBy == request.auth.uid && d.updatedAt is number;
+    }
+    // Optional championPicks maps immutable snapshot player IDs to actual played champions.
+    // Legacy most3 is interpreted as signature; it never becomes a match champion pick.
+    function validPick(picks,id) {
+      return !(id in picks) || (smallString(picks[id],40) && picks[id].matches('^[A-Za-z0-9]+$'));
+    }
+    function validMatchPicks(d) {
+      let p=d.get('championPicks',{});
+      let ids=[d.blue[0].player.id,d.blue[1].player.id,d.blue[2].player.id,d.blue[3].player.id,d.blue[4].player.id,
+        d.red[0].player.id,d.red[1].player.id,d.red[2].player.id,d.red[3].player.id,d.red[4].player.id];
+      return p is map && p.size()<=10 && p.keys().hasOnly(ids)
+        && validPick(p,ids[0]) && validPick(p,ids[1]) && validPick(p,ids[2]) && validPick(p,ids[3]) && validPick(p,ids[4])
+        && validPick(p,ids[5]) && validPick(p,ids[6]) && validPick(p,ids[7]) && validPick(p,ids[8]) && validPick(p,ids[9]);
     }
     match /groups/{g} {
       allow read: if member(g);
@@ -96,13 +110,14 @@ service cloud.firestore {
       }
       match /matches/{m} {
         allow read: if member(g);
-        allow create: if admin(g) && request.resource.data.keys().hasOnly(['blue','red','metrics','createdAt','result','updatedBy','mode'])
+        allow create: if admin(g) && request.resource.data.keys().hasOnly(['blue','red','metrics','createdAt','result','updatedBy','mode','championPicks'])
           && request.resource.data.blue is list && request.resource.data.blue.size() == 5
           && request.resource.data.red is list && request.resource.data.red.size() == 5
           && request.resource.data.createdAt is number && request.resource.data.updatedBy == request.auth.uid
-          && request.resource.data.result == null;
-        allow update: if admin(g) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['result','updatedBy'])
-          && request.resource.data.updatedBy == request.auth.uid && request.resource.data.result in ['blue','red',null];
+          && request.resource.data.result == null && validMatchPicks(request.resource.data);
+        allow update: if admin(g) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['result','updatedBy','championPicks'])
+          && request.resource.data.updatedBy == request.auth.uid && request.resource.data.result in ['blue','red',null]
+          && validMatchPicks(request.resource.data);
         allow delete: if false;
       }
       match /claims/{uid} {
