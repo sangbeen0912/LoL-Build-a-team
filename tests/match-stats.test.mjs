@@ -59,7 +59,7 @@ test('concurrent champion edits merge disjoint changes and deletion without over
  assert.deepEqual(mergeChampionPicks({[blue]:'Lux'},{[blue]:'Ahri'},{[blue]:'Lux'}),{[blue]:'Lux'});
 });
 test('cloud result edits patch only result and actor, leaving match snapshots and champion picks intact',async()=>{
- const store=new CloudStore();store.db={};store.groupId='g';store.user={uid:'u'};store.ref=(...p)=>p.join('/');const changes=[];store.f={writeBatch:()=>({update:(path,data)=>changes.push({path,data}),set:()=>{},commit:async()=>{}})};
+ const store=new CloudStore();store.db={};store.groupId='g';store.user={uid:'u'};store.ref=(...p)=>p.join('/');const changes=[];store.f={runTransaction:async(_,fn)=>fn({get:async()=>({exists:()=>true,data:()=>fixture()}),update:(path,data)=>changes.push({path,data}),set:()=>{}})};
  await store.setMatchResult('m','red');assert.deepEqual(changes,[{path:'groups/g/matches/m',data:{result:'red',updatedBy:'u'}}]);await assert.rejects(()=>store.setMatchResult('m','draw'));
 });
 test('cloud champion transaction merges live edits, patches no snapshots, and keeps the original group context',async()=>{

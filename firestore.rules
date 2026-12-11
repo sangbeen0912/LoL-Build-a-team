@@ -60,6 +60,8 @@ service cloud.firestore {
     function validPick(picks,id) {
       return !(id in picks) || (smallString(picks[id],40) && picks[id].matches('^[A-Za-z0-9]+$'));
     }
+    // deleted is an optional boolean. No match document or snapshot is erased.
+    function validMatchDeletion(d) { return !('deleted' in d) || d.deleted is bool; }
     function validMatchPicks(d) {
       let p=d.get('championPicks',{});
       let ids=[d.blue[0].player.id,d.blue[1].player.id,d.blue[2].player.id,d.blue[3].player.id,d.blue[4].player.id,
@@ -110,14 +112,19 @@ service cloud.firestore {
       }
       match /matches/{m} {
         allow read: if member(g);
-        allow create: if admin(g) && request.resource.data.keys().hasOnly(['blue','red','metrics','createdAt','result','updatedBy','mode','championPicks'])
+        allow create: if admin(g) && request.resource.data.keys().hasOnly(['blue','red','metrics','createdAt','result','updatedBy','mode','championPicks','deleted'])
           && request.resource.data.blue is list && request.resource.data.blue.size() == 5
           && request.resource.data.red is list && request.resource.data.red.size() == 5
           && request.resource.data.createdAt is number && request.resource.data.updatedBy == request.auth.uid
-          && request.resource.data.result == null && validMatchPicks(request.resource.data);
-        allow update: if admin(g) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['result','updatedBy','championPicks'])
-          && request.resource.data.updatedBy == request.auth.uid && request.resource.data.result in ['blue','red',null]
-          && validMatchPicks(request.resource.data);
+          && request.resource.data.result == null && validMatchPicks(request.resource.data)
+          && validMatchDeletion(request.resource.data) && request.resource.data.get('deleted',false) == false;
+        allow update: if admin(g) && request.resource.data.updatedBy == request.auth.uid
+          && request.resource.data.result in ['blue','red',null]
+          && validMatchPicks(request.resource.data) && validMatchDeletion(request.resource.data)
+          && ((resource.data.get('deleted',false) == false && request.resource.data.get('deleted',false) == false
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['result','updatedBy','championPicks']))
+            || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['deleted','updatedBy'])
+              && request.resource.data.deleted is bool && request.resource.data.deleted != resource.data.get('deleted',false)));
         allow delete: if false;
       }
       match /claims/{uid} {

@@ -1,4 +1,4 @@
-import {validateChampionPicks,mergeChampionPicks} from './match-stats.js';
+import {validateChampionPicks,mergeChampionPicks,isDeletedMatch,requireActiveMatch} from './match-stats.js';
 import {deletionSurvivor} from './preferences.js';
 // Only Firebase's public web configuration belongs in the browser. No Admin SDK keys.
 export class CloudStore {
@@ -117,17 +117,30 @@ export class CloudStore {
     batch.set(this.ref('groups',this.groupId,'matches',id),{...data,updatedBy:this.user.uid});
     this.activity(batch,`경기 ${match.result ? '결과 기록' : '확정'}`); await batch.commit();
   }
+  async setMatchDeleted(id,deleted) {
+    if(typeof deleted!=='boolean')throw new Error('경기 삭제 상태를 확인해주세요.');
+    const groupId=this.groupId,uid=this.user.uid,ref=this.ref('groups',groupId,'matches',id),activityRef=this.ref('groups',groupId,'activity',crypto.randomUUID());
+    await this.f.runTransaction(this.db,async tx=>{
+      const snapshot=await tx.get(ref);if(!snapshot.exists())throw new Error('경기 기록을 찾지 못했어요.');
+      if(isDeletedMatch(snapshot.data())===deleted)return;
+      tx.update(ref,{deleted,updatedBy:uid});
+      tx.set(activityRef,{text:deleted?'경기 기록 삭제':'경기 기록 복원',actorUid:uid,createdAt:Date.now()});
+    });
+  }
   async setMatchResult(id,result) {
     if(![null,'blue','red'].includes(result))throw new Error('경기 결과를 확인해주세요.');
-    const batch=this.f.writeBatch(this.db);
-    batch.update(this.ref('groups',this.groupId,'matches',id),{result,updatedBy:this.user.uid});
-    this.activity(batch,result?'경기 결과 기록':'경기 결과 취소');await batch.commit();
+    const groupId=this.groupId,uid=this.user.uid,ref=this.ref('groups',groupId,'matches',id),activityRef=this.ref('groups',groupId,'activity',crypto.randomUUID());
+    await this.f.runTransaction(this.db,async tx=>{
+      const snapshot=await tx.get(ref);requireActiveMatch(snapshot.exists()?snapshot.data():null);
+      tx.update(ref,{result,updatedBy:uid});
+      tx.set(activityRef,{text:result?'경기 결과 기록':'경기 결과 취소',actorUid:uid,createdAt:Date.now()});
+    });
   }
   async saveMatchChampions(id,draft,base={}) {
     const groupId=this.groupId,uid=this.user.uid,ref=this.ref('groups',groupId,'matches',id),activityRef=this.ref('groups',groupId,'activity',crypto.randomUUID());
     await this.f.runTransaction(this.db,async tx=>{
       const snapshot=await tx.get(ref);if(!snapshot.exists())throw new Error('경기 기록을 찾지 못했어요.');
-      const match=snapshot.data(),picks=mergeChampionPicks(match.championPicks||{},base,draft),error=validateChampionPicks(match,picks);
+      const match=requireActiveMatch(snapshot.data()),picks=mergeChampionPicks(match.championPicks||{},base,draft),error=validateChampionPicks(match,picks);
       if(error)throw new Error(error);
       tx.update(ref,{championPicks:picks,updatedBy:uid});
       tx.set(activityRef,{text:'경기 플레이 챔피언 기록',actorUid:uid,createdAt:Date.now()});

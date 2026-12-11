@@ -1,5 +1,12 @@
 import {championById} from './champions.js';
 
+// Old match documents omit deleted and stay active without a migration.
+export const isDeletedMatch=match=>match?.deleted===true;
+export function requireActiveMatch(match) {
+  if(!match)throw new Error('경기 기록을 찾지 못했어요.');
+  if(isDeletedMatch(match))throw new Error('삭제된 경기예요. 삭제한 기록에서 복원한 뒤 수정해주세요.');
+  return match;
+}
 export function matchEntries(match) {
   return ['blue','red'].flatMap(team=>(Array.isArray(match?.[team])?match[team]:[]).filter(entry=>typeof entry?.player?.id==='string'&&entry.player.id.length).map(entry=>({...entry,team})));
 }
@@ -33,7 +40,7 @@ export function buildMatchStats(matches=[],roster=[]) {
   const players=new Map(),champions=new Map(),playerChampions=new Map();
   const names=new Map(),current=new Map(roster.map(p=>[p.id,p]));
   // Latest snapshot supplies a fallback name for members no longer in the roster.
-  const ordered=[...matches].sort((a,b)=>(a.createdAt||0)-(b.createdAt||0));
+  const ordered=matches.filter(match=>!isDeletedMatch(match)).sort((a,b)=>(a.createdAt||0)-(b.createdAt||0));
   for(const match of ordered)for(const entry of matchEntries(match))names.set(entry.player.id,entry.player.name);
   let completedMatches=0,championGames=0,participantGames=0;
   for(const match of ordered) {
