@@ -37,7 +37,10 @@ export function summarize(blue, red, mode = 'balance') {
 export function buildTeams(players, options = {}) {
   if (players.length !== 10) return { error:'팀 편성에는 정확히 10명이 필요해요.', results:[] };
   if (new Set(players.map(p=>p.id)).size !== 10 || players.some(p => validatePlayer(p))) return { error:'멤버 정보를 확인해주세요.', results:[] };
-  const locks = options.locks || {};
+  const optionError = placementOptionsError(players, options);
+  if (optionError) return {error:optionError, results:[]};
+  const locks = options.locks || {}, teamLocks = options.teamLocks || {};
+  const hasTeamLocks = players.some(p=>teamLocks[p.id]);
   const candidates = LANES.map(lane => players.flatMap((player, index) => {
     const stat = player.stats.find(s=>s.lane === lane.id);
     return stat && (!locks[player.id] || locks[player.id] === lane.id) ? [{ index, player, stat, lane:lane.id }] : [];
@@ -62,7 +65,7 @@ export function buildTeams(players, options = {}) {
       visited++;
       const metrics = summarize(blue, red, options.mode);
       if (best.length === 3 && metrics.score >= best[2].metrics.score) return;
-      const key = Math.min(blueMask,redMask);
+      const key = hasTeamLocks ? blueMask : Math.min(blueMask,redMask);
       const existing = best.findIndex(r=>r.key === key);
       if (existing >= 0) { if (best[existing].metrics.score <= metrics.score) return; best.splice(existing,1); }
       best.push({ key, blue:blue.map(p=>({...p})), red:red.map(p=>({...p})), metrics });
@@ -71,16 +74,16 @@ export function buildTeams(players, options = {}) {
     }
     const lane = order[depth];
     for (const a of candidates[lane]) {
-      if (used & (1<<a.index)) continue;
+      if (used & (1<<a.index) || teamLocks[a.player.id] === 'red') continue;
       for (const b of candidates[lane]) {
-        if (a.index === b.index || used & (1<<b.index) || (depth === 0 && a.index > b.index)) continue;
+        if (a.index === b.index || used & (1<<b.index) || teamLocks[b.player.id] === 'blue' || (!hasTeamLocks && depth === 0 && a.index > b.index)) continue;
         blue[lane] = a; red[lane] = b;
         recurse(depth+1,used | (1<<a.index) | (1<<b.index),blueMask | (1<<a.index),redMask | (1<<b.index));
       }
     }
   }
   recurse(0,0,0,0);
-  return { results:best, visited, error:best.length ? null : '등록한 라인과 고정 조건으로는 팀을 만들 수 없어요. 라인을 추가하거나 조건을 풀어주세요.' };
+  return { results:best, visited, error:best.length ? null : '등록한 라인과 팀·라인 고정, 같은 팀·다른 팀 조건을 동시에 만족하는 조합이 없어요. 라인을 추가하거나 고정 조건을 풀어주세요.' };
 }
 export function demoState() {
   const specs = [
@@ -98,4 +101,80 @@ export function demoState() {
     ['포탑아래휴식','support','골드',2,'jungle','골드',3]
   ];
   return { name:'우리들의 협곡', players:specs.map((s,i)=>({id:`demo-${i+1}`,name:s[0],ownerUid:null,updatedAt:Date.now(),stats:[{lane:s[1],tier:s[2],division:s[3],lp:0,preferred:true},{lane:s[4],tier:s[5],division:s[6],lp:0,preferred:false}]})), matches:[], activity:[], selected:specs.slice(0,10).map((_,i)=>`demo-${i+1}`) };
+}
+
+// Draft arrangements only. Confirmed match snapshots are never edited here.
+export function placementOptionsError(players, options = {}) {
+  const {locks={},teamLocks={},same=[],different=[]}=options;
+  const byId=new Map(players.map(p=>[p.id,p]));
+  for(const p of players){
+    if(locks[p.id]&&!p.stats.some(s=>s.lane===locks[p.id]))return p.name+'의 '+laneName(locks[p.id])+' 티어가 미등록이에요. 라인·티어를 등록하거나 고정을 해제해주세요.';
+    if(teamLocks[p.id]&&!['blue','red'].includes(teamLocks[p.id]))return p.name+'의 팀 고정을 확인해주세요.';
+  }
+  for(const lane of LANES){const fixed=players.filter(p=>locks[p.id]===lane.id);if(fixed.length>2)return lane.name+'에 세 명 이상 고정됐어요. 양 팀에 한 명씩 배치할 수 있도록 고정을 풀어주세요.';}
+  for(const color of ['blue','red']){
+    const fixed=players.filter(p=>teamLocks[p.id]===color);
+    const label=color==='blue'?'블루':'레드';
+    if(fixed.length>5)return label+' 팀에 6명 이상 고정할 수 없어요.';
+    for(const lane of LANES){const ps=fixed.filter(p=>locks[p.id]===lane.id);if(ps.length>1)return label+' '+lane.name+'에 '+ps.map(p=>p.name).join(', ')+'이 중복 고정됐어요. 한 명의 고정을 풀어주세요.';}
+  }
+  for(const [pairs,wantSame] of [[same,true],[different,false]])for(const pair of pairs){
+    if(!Array.isArray(pair)||pair.length!==2||pair[0]===pair[1]||pair.some(id=>!byId.has(id)))return '팀 조건에는 참가 중인 서로 다른 두 멤버를 선택해주세요.';
+    const [a,b]=pair.map(id=>teamLocks[id]);
+    if(a&&b&&((a===b)!==wantSame))return pair.map(id=>byId.get(id).name).join(', ')+'의 팀 고정과 '+(wantSame?'같은 팀':'다른 팀')+' 조건이 충돌해요.';
+  }
+  return null;
+}
+
+export function arrangementError(result, options = {}) {
+  if(!result||!['blue','red'].every(c=>Array.isArray(result[c])&&result[c].length===5))return '각 팀에 다섯 명이 필요해요.';
+  const entries=[...result.blue,...result.red];
+  if(entries.some(p=>!p?.player?.id)||new Set(entries.map(p=>p.player.id)).size!==10)return '각 멤버는 한 자리에만 배치할 수 있어요.';
+  const optionError=placementOptionsError(entries.map(p=>p.player),options);if(optionError)return optionError;
+  for(const color of ['blue','red'])for(const [i,entry] of result[color].entries()){
+    const p=entry.player,lane=LANES[i].id;
+    if(!p.stats.some(s=>s.lane===lane))return p.name+'의 '+laneName(lane)+' 티어가 미등록이에요. 멤버 정보에서 라인·티어를 등록해주세요.';
+    if(entry.lane!==lane||entry.stat?.lane!==lane)return p.name+'의 배치 라인과 티어를 확인해주세요.';
+    if(options.locks?.[p.id]&&options.locks[p.id]!==lane)return p.name+'님은 '+laneName(options.locks[p.id])+' 고정이에요. 고정을 해제한 뒤 교환해주세요.';
+    if(options.teamLocks?.[p.id]&&options.teamLocks[p.id]!==color)return p.name+'님은 '+(options.teamLocks[p.id]==='blue'?'블루':'레드')+' 팀 고정이에요. 고정을 해제한 뒤 교환해주세요.';
+  }
+  for(const [pairs,wantSame] of [[options.same||[],true],[options.different||[],false]])for(const [a,b] of pairs){
+    const onBlue=id=>result.blue.some(p=>p.player.id===id);
+    if((onBlue(a)===onBlue(b))!==wantSame)return entries.filter(p=>[a,b].includes(p.player.id)).map(p=>p.player.name).join(', ')+'의 '+(wantSame?'같은 팀':'다른 팀')+' 조건과 맞지 않는 교환이에요.';
+  }
+  return null;
+}
+
+function checkedArrangement(result, options) {
+  const next={...result,blue:[],red:[]};
+  for(const color of ['blue','red'])next[color]=result[color].map((entry,i)=>{
+    const lane=LANES[i].id,stat=entry.player.stats.find(s=>s.lane===lane);
+    if(!stat){const error=new Error(entry.player.name+'의 '+laneName(lane)+' 티어가 미등록이에요. 멤버 정보에서 라인·티어를 등록해주세요.');error.playerId=entry.player.id;throw error;}
+    return {...entry,lane,stat};
+  });
+  const error=arrangementError(next,options);if(error)throw new Error(error);
+  next.metrics=summarize(next.blue,next.red,options.mode);
+  delete next.key; // Search-only partition key does not describe an edited draft.
+  return next;
+}
+
+export function swapAssignments(result, firstId, secondId, options = {}) {
+  if(!firstId||firstId===secondId)throw new Error('교환할 서로 다른 두 멤버를 선택해주세요.');
+  const next={...result,blue:[...result.blue],red:[...result.red]};
+  const locate=id=>['blue','red'].flatMap(c=>next[c].map((p,i)=>p.player.id===id?{c,i}:null)).find(Boolean);
+  const a=locate(firstId),b=locate(secondId);if(!a||!b)throw new Error('현재 조합의 멤버를 다시 선택해주세요.');
+  [next[a.c][a.i],next[b.c][b.i]]=[next[b.c][b.i],next[a.c][a.i]];
+  return checkedArrangement(next,options);
+}
+
+export function swapTeamColors(result, options = {}) {
+  return checkedArrangement({...result,blue:result.red,red:result.blue},options);
+}
+
+export function optimizeTeamLanes(result, options = {}) {
+  const error=arrangementError(result,options);if(error)throw new Error(error);
+  const teamLocks=Object.fromEntries(['blue','red'].flatMap(c=>result[c].map(e=>[e.player.id,c])));
+  const built=buildTeams([...result.blue,...result.red].map(e=>e.player),{...options,teamLocks});
+  if(built.error)throw new Error(built.error);
+  return checkedArrangement(built.results[0],options);
 }
