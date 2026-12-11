@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildTeams,demoState,LANES,TIERS,points,validatePlayer,summarize } from '../src/domain.js';
+import { buildTeams,demoState,LANES,TIERS,points,validatePlayer,summarize,compareTeamMetrics } from '../src/domain.js';
 const sample=()=>demoState().players.slice(0,10);
 test('tier divisions increase by 100 and higher tiers stay ordered',()=>{
   let previous=0;
@@ -26,7 +26,7 @@ test('every recommendation uses ten people once with all five registered lanes',
     assert.deepEqual(r.metrics,summarize(r.blue,r.red));
   }
   assert.equal(new Set(results.map(r=>r.key)).size,results.length);
-  assert.ok(results.every((r,i)=>!i||r.metrics.score>=results[i-1].metrics.score));
+  assert.ok(results.every((r,i)=>!i||compareTeamMetrics(results[i-1].metrics,r.metrics)<=0));
 });
 test('reported missing role is understandable',()=>{
   const players=sample().map(p=>({...p,stats:p.stats.filter(s=>s.lane!=='support')}));

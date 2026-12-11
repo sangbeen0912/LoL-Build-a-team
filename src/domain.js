@@ -34,6 +34,14 @@ export function summarize(blue, red, mode = 'balance') {
   return { blueTotal, redTotal, totalGap:Math.abs(blueTotal-redTotal), laneGap:gaps.reduce((a,b)=>a+b,0)/5, maxGap:Math.max(...gaps), preferenceCount:10-preferencePenalty,
     score:Math.abs(blueTotal-redTotal)*3 + gaps.reduce((a,b)=>a+b,0)*.45 + Math.max(...gaps)*.25 + preferencePenalty*(mode === 'preference' ? 600 : 50) };
 }
+// Compare draft recommendations lexicographically; historical metrics stay intact.
+export function compareTeamMetrics(a, b, mode = 'balance') {
+  const totalDifference=a.totalGap-b.totalGap;
+  if(totalDifference)return totalDifference;
+  const preferenceDifference=b.preferenceCount-a.preferenceCount;
+  if(mode==='preference'&&preferenceDifference)return preferenceDifference;
+  return a.laneGap-b.laneGap || a.maxGap-b.maxGap || preferenceDifference;
+}
 export function buildTeams(players, options = {}) {
   if (players.length !== 10) return { error:'팀 편성에는 정확히 10명이 필요해요.', results:[] };
   if (new Set(players.map(p=>p.id)).size !== 10 || players.some(p => validatePlayer(p))) return { error:'멤버 정보를 확인해주세요.', results:[] };
@@ -64,12 +72,12 @@ export function buildTeams(players, options = {}) {
       }
       visited++;
       const metrics = summarize(blue, red, options.mode);
-      if (best.length === 3 && metrics.score >= best[2].metrics.score) return;
+      if (best.length === 3 && compareTeamMetrics(metrics,best[2].metrics,options.mode) >= 0) return;
       const key = hasTeamLocks ? blueMask : Math.min(blueMask,redMask);
       const existing = best.findIndex(r=>r.key === key);
-      if (existing >= 0) { if (best[existing].metrics.score <= metrics.score) return; best.splice(existing,1); }
+      if (existing >= 0) { if (compareTeamMetrics(best[existing].metrics,metrics,options.mode) <= 0) return; best.splice(existing,1); }
       best.push({ key, blue:blue.map(p=>({...p})), red:red.map(p=>({...p})), metrics });
-      best.sort((a,b)=>a.metrics.score-b.metrics.score); best.splice(3);
+      best.sort((a,b)=>compareTeamMetrics(a.metrics,b.metrics,options.mode)); best.splice(3);
       return;
     }
     const lane = order[depth];

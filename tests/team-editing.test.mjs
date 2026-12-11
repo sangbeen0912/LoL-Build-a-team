@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {buildTeams,demoState,LANES,summarize,arrangementError,swapAssignments,swapTeamColors,optimizeTeamLanes,placementOptionsError} from '../src/domain.js';
+import {buildTeams,demoState,LANES,summarize,arrangementError,swapAssignments,swapTeamColors,optimizeTeamLanes,placementOptionsError,compareTeamMetrics} from '../src/domain.js';
 
 function fixture(){
   const make=(color)=>LANES.map((lane,i)=>{
@@ -62,7 +62,7 @@ test('lane optimization keeps both five-person teams and locks while improving t
   const r=fixture(),before=structuredClone(r),options={locks:{blue0:'top'},teamLocks:{red0:'red'},same:[['blue0','blue1']],different:[['blue0','red0']]};
   const next=optimizeTeamLanes(r,options);
   assert.deepEqual(ids(next.blue),ids(r.blue));assert.deepEqual(ids(next.red),ids(r.red));
-  assert.equal(next.blue[0].player.id,'blue0');assert.ok(next.metrics.score<=r.metrics.score);assert.equal(arrangementError(next,options),null);assert.deepEqual(r,before);
+  assert.equal(next.blue[0].player.id,'blue0');assert.ok(compareTeamMetrics(next.metrics,r.metrics)<=0);assert.equal(arrangementError(next,options),null);assert.deepEqual(r,before);
 });
 test('repeated editing and undo snapshots never change a confirmed match or its statistics',()=>{
   const r=fixture(),confirmed=structuredClone({...r,id:'old',result:'blue',championPicks:{blue0:'Ahri'},deleted:false}),stored=JSON.stringify(confirmed),stack=[];
