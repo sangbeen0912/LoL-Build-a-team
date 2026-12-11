@@ -1,3 +1,4 @@
+import {requireDeletedMatch} from './match-management.js';
 import {validateChampionPicks,mergeChampionPicks,isDeletedMatch,requireActiveMatch} from './match-stats.js';
 import {deletionSurvivor} from './preferences.js';
 // Only Firebase's public web configuration belongs in the browser. No Admin SDK keys.
@@ -125,6 +126,14 @@ export class CloudStore {
       if(isDeletedMatch(snapshot.data())===deleted)return;
       tx.update(ref,{deleted,updatedBy:uid});
       tx.set(activityRef,{text:deleted?'경기 기록 삭제':'경기 기록 복원',actorUid:uid,createdAt:Date.now()});
+    });
+  }
+  async permanentlyDeleteMatch(id) {
+    const groupId=this.groupId,uid=this.user.uid,ref=this.ref('groups',groupId,'matches',id),activityRef=this.ref('groups',groupId,'activity',crypto.randomUUID());
+    await this.f.runTransaction(this.db,async tx=>{
+      const snapshot=await tx.get(ref);requireDeletedMatch(snapshot.exists()?snapshot.data():null);
+      tx.delete(ref);
+      tx.set(activityRef,{text:'삭제한 경기 기록 영구 삭제',actorUid:uid,createdAt:Date.now()});
     });
   }
   async setMatchResult(id,result) {

@@ -1,5 +1,5 @@
 rules_version = '2';
-// Shared groups, players and match snapshots retain their existing permissions.
+// Match snapshots remain immutable; only group admins may permanently delete a deleted:true match.
 // Optional player.most3: 0..3 unique alphanumeric champion IDs (max 40 chars each).
 // users/{uid}/groups/{g}: original name/joinedAt plus optional hidden and survivorGroupId.
 // users/{uid}/preferences/workspace: only defaultGroupId (null or a visible joined group).
@@ -125,7 +125,7 @@ service cloud.firestore {
               && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['result','updatedBy','championPicks']))
             || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['deleted','updatedBy'])
               && request.resource.data.deleted is bool && request.resource.data.deleted != resource.data.get('deleted',false)));
-        allow delete: if false;
+        allow delete: if admin(g) && resource.data.get('deleted',false) == true;
       }
       match /claims/{uid} {
         allow read: if member(g);
