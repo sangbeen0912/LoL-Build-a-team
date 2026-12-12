@@ -126,10 +126,13 @@ export function placementOptionsError(players, options = {}) {
     if(fixed.length>5)return label+' 팀에 6명 이상 고정할 수 없어요.';
     for(const lane of LANES){const ps=fixed.filter(p=>locks[p.id]===lane.id);if(ps.length>1)return label+' '+lane.name+'에 '+ps.map(p=>p.name).join(', ')+'이 중복 고정됐어요. 한 명의 고정을 풀어주세요.';}
   }
-  for(const [pairs,wantSame] of [[same,true],[different,false]])for(const pair of pairs){
-    if(!Array.isArray(pair)||pair.length!==2||pair[0]===pair[1]||pair.some(id=>!byId.has(id)))return '팀 조건에는 참가 중인 서로 다른 두 멤버를 선택해주세요.';
-    const [a,b]=pair.map(id=>teamLocks[id]);
-    if(a&&b&&((a===b)!==wantSame))return pair.map(id=>byId.get(id).name).join(', ')+'의 팀 고정과 '+(wantSame?'같은 팀':'다른 팀')+' 조건이 충돌해요.';
+  for(const [pairs,wantSame] of [[same,true],[different,false]]){
+    if(!Array.isArray(pairs)||pairs.length>5)return '같은 팀·다른 팀 조건은 각각 최대 5쌍까지 설정할 수 있어요.';
+    for(const pair of pairs){
+      if(!Array.isArray(pair)||pair.length!==2||pair[0]===pair[1]||pair.some(id=>!byId.has(id)))return '팀 조건에는 참가 중인 서로 다른 두 멤버를 선택해주세요.';
+      const [a,b]=pair.map(id=>teamLocks[id]);
+      if(a&&b&&((a===b)!==wantSame))return pair.map(id=>byId.get(id).name).join(', ')+'의 팀 고정과 '+(wantSame?'같은 팀':'다른 팀')+' 조건이 충돌해요.';
+    }
   }
   return null;
 }
