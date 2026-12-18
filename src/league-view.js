@@ -1,3 +1,4 @@
+import {championById} from './champions.js';
 import {LANES,laneName,points} from './domain.js';
 import {tierName,standings,turns,dayKey} from './league.js';
 
@@ -41,24 +42,37 @@ function graph(r){
   <svg viewBox="0 0 320 90" role="img" aria-label="${laneName(r.lane)} 점수 변화 ${r.series.join(', ')}">
   <polyline points="${coords.join(' ')}" fill="none" stroke="#b7f661" stroke-width="2"/>
   ${coords.map(([x,y],i)=>`<circle cx="${x}" cy="${y}" r="3" fill="#dcffab"><title>${i}경기 · ${r.series[i]}점</title></circle>`).join('')}</svg>
-  시작 ${r.initial} → 현재 ${r.score} (${d>0?'+':''}${d})</div>`;
+  시작 ${tierName(r.initial)} ${r.initial} → ${tierName(r.score)} ${r.score} (${d>0?'+':''}${d})</div>`;
 }
 function pairs(map,label){
   return `<details><summary>${label} · ${map.size}명</summary>${[...map.values()].sort((a,b)=>b.games-a.games||b.wins-a.wins).map(o=>`<p>${esc(o.name)}　${win(o)}</p>`).join('')}</details>`;
+}
+function seasonPicks(p){
+  const picks=[...p.picks].sort((a,b)=>b[1]-a[1]).slice(0,3);
+  return picks.length?picks.map(([id,n])=>esc(championById.get(id)?.name||id)+' '+n+'전').join(' · '):'기록 없음';
+}
+function recentForm(period,p,lane){
+  const recent=[];
+  for(const m of period.records){
+    if(!['blue','red'].includes(m.result))continue;
+    const side=['blue','red'].find(c=>m[c].some((entry,i)=>entry.player.id===p.id&&(!lane||LANES[i].id===lane)));
+    if(side)recent.push(m.result===side);
+  }
+  return recent.slice(-10).reverse().map(w=>`<span class="${w?'sky':'rose'}">${w?'승':'패'}</span>`).join(' ');
 }
 export function leaguePage(league,view,admin){
   const current=league.periods.at(-1),period=league.periods[view.season]||current;
   const rows=standings(period,view.lane),p=rows.find(r=>r.id===view.person)||rows[0];
   const running=league.periods.length%2===0;
   return `<section class="league panel panel-pad">
-    <h2>현재 · ${esc(current.name)}</h2>
-    <p>경기 확정 시각 기준 · 프리시즌도 점수에 반영해요. 시즌 종료 후 비시즌에는 전적만 쌓여요.</p>
-    ${admin?`<details><summary>시즌 관리</summary><div class="league-row">${running?button('season-end','현재 시즌 종료'):`<input id="season-name" maxlength="24" placeholder="새 시즌 이름" aria-label="새 시즌 이름"><select id="carry" aria-label="이전 시즌 보정분"><option value="0">보정 초기화</option><option value="50">보정 50% 유지</option><option value="100">보정 100% 유지</option></select>`+button('season-start','시즌 시작')}</div></details>`:''}
+    <h2>${esc(period.name)} · ${period.records.filter(m=>['blue','red'].includes(m.result)).length}경기 · ${rows.length}명</h2>
+    <p>경기 확정 시각 기준 · 승패가 입력된 경기만 집계해요. 비시즌에는 전적만 쌓여요.</p>
+    ${admin?`<details><summary>시즌 관리 · 현재 ${esc(current.name)}</summary>${league.periods.length===1?'<p>다음 시즌 시작과 동시에 시즌 1이 종료돼요.</p>':''}<div class="league-row">${running?button('season-end','현재 시즌 종료'):`<input id="season-name" maxlength="24" placeholder="새 시즌 이름" aria-label="새 시즌 이름"><select id="carry" aria-label="이전 시즌 보정분"><option value="0">보정 초기화</option><option value="50">보정 50% 유지</option><option value="100">보정 100% 유지</option></select>`+button('season-start','시즌 시작')}</div></details>`:''}
     <div class="league-row"><select id="league-period" aria-label="시즌 선택">${league.periods.map((s,i)=>option(i,s.name+(s===current?' · 현재':' · '+dayKey(s.end)+' 종료'),league.periods.indexOf(period))).reverse().join('')}</select>
-    <select id="league-lane" aria-label="랭킹 라인">${option('','전체 라인',view.lane)}${LANES.map(l=>option(l.id,l.name,view.lane)).join('')}</select></div>
-    <p>전체 순위는 라인별 점수를 경기 수로 가중 평균해요. 승패에 따라 상대 전력 기준 15~35점이 변해요.</p>
-    ${p?`<div class="ladder"><div><h3>시즌 랭킹</h3>${rows.map((r,i)=>`<button type="button" aria-pressed="${r===p}" data-id="${esc(r.id)}" data-action="show-record"><b>${i+1}　${esc(r.name)}</b><span>${tierName(r.score)} · ${r.score}점<br>${win(r)}</span></button>`).join('')}</div>
-    <article><h2>${esc(p.name)} · 전적 카드</h2><p>${p.games}전 ${win(p)}</p><p>칭호　${p.titles.map(esc).join(' · ')||'없음'}</p>
+    <select id="league-lane" aria-label="시즌 전적 라인">${option('','전체 라인',view.lane)}${LANES.map(l=>option(l.id,l.name,view.lane)).join('')}</select></div>
+    <p>멤버를 선택하면 플레이한 라인별 전적과 티어 변화를 볼 수 있어요.</p>
+    ${p?`<div class="ladder"><div><h3>멤버별 성적</h3>${rows.map(r=>`<button type="button" aria-pressed="${r===p}" data-id="${esc(r.id)}" data-action="show-record"><b>${esc(r.name)}</b><span>${laneName(r.lanes[0].lane)} 중심 · ${r.games}전<br>${win(r)}</span></button>`).join('')}</div>
+    <article><h2>${esc(p.name)} · 전적 카드</h2><p>${p.games}전 ${win(p)}</p><p>최근 경기 (최신순)　${recentForm(period,p,view.lane)}</p><p>모스트 3　${seasonPicks(p)}</p><p>칭호　${p.titles.map(esc).join(' · ')||'없음'}</p>
     ${p.lanes.map(graph).join('')}${pairs(p.foes,'라이벌 · 상대 전적')}${pairs(p.mates,'듀오 · 같은 팀 전적')}</article></div>`:'<p>선택한 시즌과 라인에 승패가 기록된 경기가 없어요.</p>'}
   </section>`;
 }

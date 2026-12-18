@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {demoState,points,buildTeams,LANES} from '../src/domain.js';
-import {computeLeague,dayKey,draftOptions,standings,rated,earnedTitles,tierName} from '../src/league.js';
+import {currentRating,computeLeague,dayKey,draftOptions,standings,rated,earnedTitles,tierName} from '../src/league.js';
 import {leaguePage,plot,dateList} from '../src/league-view.js';
 
 const players=demoState().players.slice(0,10);
@@ -9,6 +9,34 @@ const order=[0,5,1,6,2,7,3,8,4,9].map(i=>players[i].id);
 const game=(at,result='blue')=>({id:String(at),createdAt:at,result,...buildTeams(players).results[0]});
 const first=game(1),top=first.blue[0],key=top.player.id+'/top';
 const events=[{at:2,name:'A',carry:100},{at:4,name:'',carry:0},{at:6,name:'B',carry:50}];
+test('season one replays all completed matches once without overwriting registered tiers',()=>{
+  const games=[game(4),game(3,null),{...game(2),deleted:true},first];
+  const before=structuredClone(games);
+  const {periods,changes}=computeLeague(games);
+  assert.equal(periods[0].name,'시즌 1');
+  const rating=currentRating(periods[0],top.player.id,top.stat);
+  assert.equal(rating.games,2);
+  assert.equal(rating.score,points(top.stat)+changes.get('1').get(top.player.id)+changes.get('4').get(top.player.id));
+  assert.equal(rating.score,points(rated([top.player],periods[0],100)[0].stats.find(s=>s.lane==='top')));
+  assert.deepEqual(games,before);
+});
+test('season view shows selected member form and actual champion picks in name order',()=>{
+  const m=game(4,'red');
+  m.championPicks={[top.player.id]:'Ahri'};
+  const league=computeLeague([m,first]);
+  const html=leaguePage(league,{person:top.player.id},true);
+  assert.match(html,/시즌 1 · 2경기 · 10명/);
+  assert.match(html,/아리 1전/);
+  assert.match(html,/rose">패<.*sky">승</);
+  assert.doesNotMatch(html,/랭킹|순위|프리시즌/);
+  const names=standings(league.periods[0]).map(p=>p.name);
+  assert.deepEqual(names,[...names].sort((a,b)=>a.localeCompare(b,'ko')));
+});
+test('prior named seasons keep boundaries and are distinguishable from initial season',()=>{
+  const {periods}=computeLeague([first,game(2)],[{at:2,name:'시즌 1',carry:0}]);
+  assert.notEqual(periods[0].name,periods[1].name);
+  assert.deepEqual(periods.map(p=>p.records.length),[1,1]);
+});
 test('KST dates and tier boundaries',()=>{
   assert.equal(dayKey(Date.UTC(2026,10,30,15)),'2026-12-01');
   assert.equal(tierName(2499),'에메랄드 1');

@@ -2,10 +2,11 @@ import {points,TIERS,LANES,buildTeams} from './domain.js';
 
 export const dayKey=t=>new Date(t+32400000).toISOString().slice(0,10);
 export function divisions(events=[]){
-  const periods=[{name:'프리시즌',start:0,carry:0}];
+  const periods=[{name:'시즌 1',start:0,carry:0}];
   for(const e of events){
     periods.at(-1).end=e.at;
-    periods.push({name:e.name||'비시즌 '+(periods.length/2),start:e.at,carry:e.carry,off:!e.name});
+    const name=e.name?.replace(/\s/g,'')==='시즌1'?e.name+' (별도 시즌)':e.name;
+    periods.push({name:name||'비시즌 '+(periods.length/2),start:e.at,carry:e.carry,off:!e.name});
   }
   return periods;
 }
@@ -60,12 +61,19 @@ export function computeLeague(matches,events=[]){
   }
   return {periods,changes};
 }
+export function currentRating(period,playerId,stat){
+  const key=playerId+'/'+stat.lane,row=period.rows.get(key);
+  const raw=points({...stat,adjusted:undefined});
+  const carry=Math.round(period.base.get(key)||0);
+  const score=period.off?raw:row?.score??raw+carry;
+  return {score,tier:tierName(score),games:row?.games||0,carry};
+}
 export function rated(players,period,weight){
   return players.map(p=>({...p,stats:p.stats.map(s=>{
     const {adjusted,...raw}=s;
     const key=p.id+'/'+s.lane,row=period.rows.get(key);
     if(!weight||period.off||(!row&&!period.base.has(key)))return raw;
-    const rating=row?.score??points(raw)+Math.round(period.base.get(key));
+    const rating=currentRating(period,p.id,raw).score;
     return {...raw,adjusted:Math.round((points(raw)*(100-weight)+rating*weight)*2/100)/2};
   })}));
 }
@@ -87,9 +95,10 @@ export function standings(period,lane){
   }
   return [...list.values()].map(p=>{
     p.score=Math.round(p.total/p.games);
+    p.lanes.sort((a,b)=>b.games-a.games||a.lane.localeCompare(b.lane));
     p.titles=earnedTitles(p);
     return p;
-  }).sort((a,b)=>b.score-a.score||b.wins-a.wins||a.name.localeCompare(b.name,'ko'));
+  }).sort((a,b)=>a.name.localeCompare(b.name,'ko')||a.id.localeCompare(b.id));
 }
 export const turns=['blue','red','blue','red','blue','red','blue','red','blue','red'];
 export function draftOptions(players,options,picks){
