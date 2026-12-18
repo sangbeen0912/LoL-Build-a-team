@@ -63,6 +63,13 @@ function graph(r){
 function pairs(map,label){
   return `<details open><summary>${label} · ${map.size}명</summary>${[...map.values()].sort((a,b)=>b.games-a.games||b.wins-a.wins).map(o=>`<p>${esc(o.name)}　${win(o)}</p>`).join('')}</details>`;
 }
+function relationshipsPanel(player,lane){
+  const groups=player.lanes.flatMap(row=>[...row.duos].map(([role,map])=>{
+    const label=lane?laneName(role):laneName(row.lane)+' → '+laneName(role);
+    return pairs(map,'듀오 · '+label);
+  }));
+  return `<div class="relationship-panel">${pairs(player.foes,'라이벌 · 맞라인')}<div>${groups.join('')}</div></div>`;
+}
 function championRows(period,p,lane){
   const list=new Map();
   for(const m of period.records){
@@ -121,7 +128,7 @@ export function playerCard(period,person,lane,profile,relationships){
     <p>칭호　${p.titles.map(esc).join(' · ')||'없음'}</p>
     ${!lane?laneSummary(period,p.id,profile):`<p>현재 등록 티어　${stat?esc(tierLabel(stat)):'미등록'}${period.off?'':'　내전 티어　'+tierName(r.score)}</p>
       ${period.off?'':graph(r)}${championRows(period,p,lane)}`}
-    ${relationships||lane?pairs(p.foes,'라이벌 · 상대 전적')+pairs(p.mates,'듀오 · 같은 팀 전적'):''}`;
+    ${relationships||lane?relationshipsPanel(p,lane):''}`;
 }
 export function leaguePage(league,view,admin,relationships=false,roster=[]){
   const current=league.periods.at(-1),period=league.periods[view.season]||current;

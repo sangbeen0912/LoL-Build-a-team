@@ -125,8 +125,11 @@ test('player card isolates lane graphs, champions and pair records from the list
   assert.match(card('jungle'),/가렌 1전/);
   assert.doesNotMatch(card('jungle'),/아리/);
   assert.match(card('top'),/아리 1전/);
-  assert.ok(card('top').split('듀오 · 같은 팀 전적')[1].includes(a.blue[3].player.name));
-  assert.ok(!card('jungle').split('듀오 · 같은 팀 전적')[1].includes(a.blue[3].player.name));
+  assert.ok(card('top').split('듀오 · 정글')[1].includes(a.blue[1].player.name));
+  assert.ok(!card('top').includes(a.blue[3].player.name));
+  assert.match(card('jungle'),/듀오 · 탑/);
+  assert.match(card('jungle'),/듀오 · 미드/);
+  assert.ok(!card('jungle').includes(b.blue[3].player.name));
   assert.match(card('mid'),/미드 · 기록 없음/);
   assert.doesNotMatch(card('mid'),/class="trend"|가렌|아리/);
 });
@@ -135,6 +138,47 @@ test('a profile without completed matches opens its own empty card',()=>{
   const html=leaguePage(computeLeague([first]),{person:person.id},false,false,[person]);
   assert.match(html,/신규 멤버 · 전적 카드/);
   assert.match(html,/empty-mini">기록 없음/);
+});
+test('each side counts just the opposing lane and its designated duo roles',()=>{
+  const period=computeLeague([first]).periods[0];
+  const partners=[[1],[0,2],[1],[4],[3]];
+  for(const [side,enemy] of [['blue','red'],['red','blue']]){
+    first[side].forEach((entry,i)=>{
+      const id=entry.player.id;
+      const row=period.rows.get(id+'/'+LANES[i].id);
+      const opponent=first[enemy][i].player;
+      assert.deepEqual([...row.foes.keys()],[opponent.id]);
+      assert.equal(row.foes.get(opponent.id).wins,Number(side==='blue'));
+      assert.deepEqual([...row.duos.keys()],partners[i].map(n=>LANES[n].id));
+      for(const n of partners[i]){
+        const pairs=row.duos.get(LANES[n].id);
+        assert.deepEqual([...pairs.keys()],[first[side][n].player.id]);
+        assert.equal([...pairs.values()][0].wins,Number(side==='blue'));
+      }
+    });
+  }
+});
+test('jungle separates the same partner by role across swaps and replays only active results',()=>{
+  const next=structuredClone(first);
+  next.id='next';next.createdAt=2;next.result='red';
+  [next.blue[0],next.blue[2]]=[next.blue[2],next.blue[0]];
+  [next.red[1],next.red[4]]=[next.red[4],next.red[1]];
+  const games=[first,next,{...next,id:'pending',result:null},{...first,id:'hidden',deleted:true}];
+  const before=structuredClone(games);
+  const data=computeLeague(games);
+  const id=first.blue[1].player.id,partner=first.blue[0].player.id;
+  const row=data.periods[0].rows.get(id+'/jungle');
+  assert.deepEqual([...row.foes.keys()],[first.red[1].player.id,first.red[4].player.id]);
+  assert.equal(row.duos.get('top').get(partner).games,1);
+  assert.equal(row.duos.get('top').get(partner).wins,1);
+  assert.equal(row.duos.get('mid').get(partner).games,1);
+  assert.equal(row.duos.get('mid').get(partner).wins,0);
+  const html=leaguePage(data,{person:id,cardLane:'jungle'},false,true);
+  assert.match(html,/라이벌 · 맞라인 · 2명/);
+  assert.match(html,/듀오 · 탑 · 2명/);
+  assert.match(html,/듀오 · 미드 · 2명/);
+  assert.deepEqual(games,before);
+  assert.equal(computeLeague([first,{...next,deleted:true}]).periods[0].rows.get(id+'/jungle').duos.get('mid').has(partner),false);
 });
 test('KST dates and tier boundaries',()=>{
   assert.equal(dayKey(Date.UTC(2026,10,30,15)),'2026-12-01');
@@ -161,8 +205,8 @@ test('deleted results disappear and restore without double counting',()=>{
 test('rankings count allies, opponents and played lanes only',()=>{
   const period=computeLeague([first]).periods[0],rows=standings(period,'top');
   assert.equal(rows.length,2);
-  assert.equal(rows[0].mates.size,4);
-  assert.equal(rows[0].foes.size,5);
+  assert.equal(rows[0].mates.size,1);
+  assert.equal(rows[0].foes.size,1);
   assert.deepEqual(rows[0].titles,[]);
   assert.deepEqual(earnedTitles(rows[0],[{name:'test',unlocked:()=>true}]),['test']);
 });

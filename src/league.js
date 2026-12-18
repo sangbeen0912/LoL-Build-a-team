@@ -31,6 +31,18 @@ export function appliedWeight(period,id,lane,setting='auto'){
   return setting==='auto'?ratingBand(row?.games||0).weight:setting;
 }
 
+const duoLanes={
+  top:['jungle'], jungle:['top','mid'], mid:['jungle'], adc:['support'], support:['adc']
+};
+
+function recordPair(map,other,won){
+  const pair=map.get(other.id)||{id:other.id,games:0,wins:0};
+  pair.name=other.name;
+  pair.games++;
+  pair.wins+=Number(won);
+  map.set(other.id,pair);
+}
+
 export function computeLeague(matches,events=[]){
   const periods=divisions(events),changes=new Map();
   const ordered=matches.filter(m=>!m.deleted).sort((a,b)=>a.createdAt-b.createdAt||a.id.localeCompare(b.id));
@@ -48,28 +60,29 @@ export function computeLeague(matches,events=[]){
         if(!rows.has(key)){
           const raw=points({...p.stat,adjusted:undefined});
           const initial=raw+Math.round(base.get(key)||0);
-          rows.set(key,{id,lane,name:p.player.name,initial,raw,score:initial,wins:0,games:0,series:[initial],mates:new Map(),foes:new Map(),picks:new Map()});
+          rows.set(key,{id,lane,name:p.player.name,initial,raw,score:initial,wins:0,games:0,series:[initial],duos:new Map(duoLanes[lane].map(role=>[role,new Map()])),foes:new Map(),picks:new Map()});
         }
-        return rows.get(key);
+        const row=rows.get(key);
+        row.name=p.player.name;
+        return row;
       }));
       const totals=sides.map(team=>team.reduce((s,r)=>s+r.score,0));
       const winner=m.result==='blue'?0:1;
       const difficulty=Math.round(10*Math.tanh((totals[1-winner]-totals[winner])/1000));
       const delta=new Map();
-      sides.forEach((team,i)=>team.forEach(r=>{
+      sides.forEach((team,i)=>team.forEach((r,position)=>{
         const gain=period.off?0:ratingBand(r.games+1).base+difficulty;
         const won=i===winner,d=won?gain:-gain;
         r.games++;r.wins+=Number(won);r.score+=d;r.offset=r.score-r.raw;
-        r.series.push(r.score);r.name=m[['blue','red'][i]].find(p=>p.player.id===r.id).player.name;
+        r.series.push(r.score);
         delta.set(r.id,d);
         const pick=m.championPicks?.[r.id];
         if(pick)r.picks.set(pick,(r.picks.get(pick)||0)+1);
-        sides.forEach((others,j)=>others.forEach(o=>{
-          if(o.id===r.id)return;
-          const map=i===j?r.mates:r.foes;
-          const pair=map.get(o.id)||{id:o.id,name:o.name,games:0,wins:0};
-          pair.games++;pair.wins+=Number(won);map.set(o.id,pair);
-        }));
+        // Confirmed lineup order is the lane assignment, even after a roster edit.
+        recordPair(r.foes,sides[1-i][position],won);
+        for(const [role,partners] of r.duos){
+          recordPair(partners,team.find(other=>other.lane===role),won);
+        }
         if(!period.off)previous.set(r.id+'/'+r.lane,r);
       }));
       if(!period.off)changes.set(m.id,delta);
@@ -97,6 +110,12 @@ export function rated(players,period,setting='auto'){
 export function earnedTitles(player,definitions=[]){
   return definitions.filter(item=>item.unlocked(player)).map(item=>item.name);
 }
+function mergePairs(target,source){
+  for(const [id,v] of source){
+    const old=target.get(id);
+    target.set(id,{...v,games:v.games+(old?.games||0),wins:v.wins+(old?.wins||0)});
+  }
+}
 export function standings(period,lane){
   const list=new Map();
   for(const r of period.rows.values()){
@@ -104,10 +123,8 @@ export function standings(period,lane){
     if(!list.has(r.id))list.set(r.id,{id:r.id,name:r.name,games:0,wins:0,total:0,lanes:[],mates:new Map(),foes:new Map(),picks:new Map()});
     const p=list.get(r.id);
     p.games+=r.games;p.wins+=r.wins;p.total+=r.games*r.score;p.lanes.push(r);
-    for(const k of ['mates','foes'])for(const [id,v] of r[k]){
-      const old=p[k].get(id);
-      p[k].set(id,{...v,games:v.games+(old?.games||0),wins:v.wins+(old?.wins||0)});
-    }
+    mergePairs(p.foes,r.foes);
+    for(const partners of r.duos.values())mergePairs(p.mates,partners);
     for(const [id,n] of r.picks)p.picks.set(id,n+(p.picks.get(id)||0));
   }
   return [...list.values()].map(p=>{

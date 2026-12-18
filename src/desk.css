@@ -228,7 +228,10 @@ body #modal{border-radius:8px}
 .desk .ladder button[aria-pressed=true]{background:var(--focus);color:var(--text)}
 .desk .ladder article,.desk .trend{background:#1d2026}
 .desk .ladder article p{font-size:14px}
-.desk .ladder article details{display:inline-block;vertical-align:top;width:49%;padding:12px}
+.relationship-panel{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}
+.desk .ladder article details{padding:12px}
+.relationship-panel summary{font-weight:600}
+.relationship-panel p{overflow-wrap:anywhere}
 .desk .trend svg{height:160px;width:100%}
 .sheet progress{width:85px;vertical-align:middle}
 .desk .settings-grid{gap:14px}
@@ -316,7 +319,8 @@ body #modal{border-radius:8px}
   .swap-mid{font-size:10px}
   .formation .result-tab{font-size:12px;padding:9px}
   .desk .ladder article,.desk .league.panel,.desk .history-details{padding:9px}
-  .desk .ladder article details{width:100%;padding:10px 0}
+  .relationship-panel{grid-template-columns:100%;gap:0}
+  .desk .ladder article details{padding:10px 0}
   .desk .trend{padding:10px}.desk .trend svg{height:auto}
   .sheet progress{display:none}
   .desk .history-toggle{padding:9px}
