@@ -1,5 +1,5 @@
 import {tierName,standings,appliedWeight,ratingBand,currentRating,computeLeague,dayKey,rated,draftOptions} from './league.js';
-import {seasonControls,leaguePage,dateList,plot,drafting} from './league-view.js';
+import {playerCard,seasonControls,leaguePage,dateList,plot,drafting} from './league-view.js';
 import {MAX_TEAM_PAIRS,readTeamPairs,pruneTeamPairs} from './team-conditions.js';
 import {createRematchDraft,createPendingMatch,requireDeletedMatch} from './match-management.js';
 import {buildMatchStats,matchEntries,validateChampionPicks,mergeChampionPicks,mostPlayedChampions,isDeletedMatch,requireActiveMatch} from './match-stats.js';
@@ -25,6 +25,9 @@ let editor=null, editorLane=null, addingLane=false, signup=false, demoProfile=st
 let placementExpanded=false;
 let generatingVersion=0, optimizeOnly=false, selectedSwap=null, arrangementIssue='', arrangementMissingId=null, undoStacks=[];
 let league,view={},weight='auto',picks=null,day='',closedDays=new Set(),historyPeriod='';
+const TEAM_VIEW='teambuild-formation-view';
+let formationView='full';
+try{if(localStorage.getItem(TEAM_VIEW)==='brief')formationView='brief';}catch{}
 let rosterOpen=false;
 let directoryId='',archivedView=false,showRegistered=false,setting='general',statTab='league',homeSeason='',optionsOpen=false;
 let historyToday=dayKey(Date.now()),openedDates=new Set();
@@ -193,17 +196,27 @@ function roster(){
   const filtered=playerList().filter(p=>p.name.toLocaleLowerCase().includes(search.toLocaleLowerCase())&&(listFilter!=='selected'||selected.has(p.id)));
   return rosterTable(filtered,true);
 }
-function resultSection(){const r=results[resultIndex];return `<section class="result-section" id="results"><div class="result-heading"><div class="result-tabs">${results.map((_,i)=>`<button class="result-tab ${i===resultIndex?'active':''}" data-action="result" data-index="${i}" aria-pressed="${i===resultIndex}">조합 ${i+1}${r.rematch?' · 재편성':i===0?' · 추천':''}</button>`).join('')}</div></div><div class="panel">
-  ${r.rematch?'<p class="rematch-note">기존 팀원과 라인을 불러왔어요. 점수는 현재 티어 기준이며 챔피언 0/10명 · 승패 미입력이에요. 경기 확정 시 새 기록으로 저장돼요.</p>':''}<div class="arrangement-toolbar"><span class="note">${selectedSwap?escape([...r.blue,...r.red].find(e=>e.player.id===selectedSwap)?.player.name)+' 선택 중':'등록 → 내전 · 두 명을 눌러 교환'}</span>${selectedSwap?btn('선택 취소','cancel-swap','ghost compact'):''}${btn('되돌리기','undo-arrangement','ghost compact',undoStacks[resultIndex]?.length?'':'disabled')}${btn(optimizeOnly?'라인 최적화 중…':'라인 최적화','optimize-lanes','ghost compact',optimizeOnly?'disabled':'')}</div>${arrangementIssue?`<div class="arrangement-error" role="alert">${escape(arrangementIssue)}${arrangementMissingId&&canEdit(state.players.find(p=>p.id===arrangementMissingId))?btn('멤버 라인·티어 수정','edit-player','compact ghost',`data-id="${arrangementMissingId}"`):''}</div>`:''}
+function resultSection(){const r=results[resultIndex];return `<section class="result-section ${formationView}" id="results"><div class="result-heading"><div class="result-tabs">${results.map((_,i)=>`<button class="result-tab ${i===resultIndex?'active':''}" data-action="result" data-index="${i}" aria-pressed="${i===resultIndex}">조합 ${i+1}${r.rematch?' · 재편성':i===0?' · 추천':''}</button>`).join('')}</div>${segments('formation-view',[['brief','간략 보기'],['full','상세 보기']],formationView)}</div><div class="panel">
+  ${r.rematch?'<p class="rematch-note">기존 팀원과 라인을 불러왔어요. 점수는 현재 티어 기준이며 챔피언 0/10명 · 승패 미입력이에요. 경기 확정 시 새 기록으로 저장돼요.</p>':''}<div class="arrangement-toolbar"><span class="note">${selectedSwap?escape([...r.blue,...r.red].find(e=>e.player.id===selectedSwap)?.player.name)+' 선택 중':formationView==='brief'?'내전 티어 · 두 명을 눌러 교환':'등록 → 내전 · 두 명을 눌러 교환'}</span>${selectedSwap?btn('선택 취소','cancel-swap','ghost compact'):''}${btn('되돌리기','undo-arrangement','ghost compact',undoStacks[resultIndex]?.length?'':'disabled')}${btn(optimizeOnly?'라인 최적화 중…':'라인 최적화','optimize-lanes','ghost compact',optimizeOnly?'disabled':'')}</div>${arrangementIssue?`<div class="arrangement-error" role="alert">${escape(arrangementIssue)}${arrangementMissingId&&canEdit(state.players.find(p=>p.id===arrangementMissingId))?btn('멤버 라인·티어 수정','edit-player','compact ghost',`data-id="${arrangementMissingId}"`):''}</div>`:''}
   <div class="matchup"><div class="scoreline"><b>블루팀 ${r.metrics.blueTotal.toLocaleString()}</b><small>${r.metrics.totalGap}점 차이</small><b>레드팀 ${r.metrics.redTotal.toLocaleString()}</b></div>
-  ${LANES.map((l,i)=>`<div class="versus">${slot(r.blue[i],i,'blue')}<button class="swap-mid" data-action="swap-lane" data-index="${i}" title="${l.name} 양 팀 교환" aria-label="${l.name} 양 팀 교환">${i===3?'ADC':l.short}${icon('swap','small')}</button>${slot(r.red[i],i,'red')}</div>`).join('')}</div>
+  ${LANES.map((l,i)=>`<div class="versus">${slot(r.blue[i],i,'blue')}<button class="swap-mid" data-action="swap-lane" data-index="${i}" title="${l.name} 양 팀 교환" aria-label="${l.name} 양 팀 교환">${i===3?'ADC':l.short}${laneDifference(r,i)}${icon('swap','small')}</button>${slot(r.red[i],i,'red')}</div>`).join('')}</div>
   <details class="compare"><summary>상세 비교 · 전력 그래프</summary><div class="result-summary"><div><div class="metric-label">팀 전력 차이</div><div class="metric-value accent">${r.metrics.totalGap.toLocaleString()}<small>점</small></div></div><div><div class="metric-label">라인 평균 격차</div><div class="metric-value">${Math.round(r.metrics.laneGap).toLocaleString()}<small>점</small></div></div><div><div class="metric-label">선호 라인 배정</div><div class="metric-value">${r.metrics.preferenceCount}<small>/ 10명</small></div></div><div><div class="metric-label">평가 기준</div><div class="small">총점 우선 · ${mode==='balance'?'라인 격차':'선호 라인'}</div></div></div>${plot(r)}</details><div class="result-actions">${btn(`${icon('swap','small')} 팀 색상 바꾸기`,'swap-teams','ghost')}${btn(`${icon('copy','small')} 결과 복사`,'copy-result','ghost')}${btn(`${icon('check','small')} 경기 확정`,'confirm-match','primary',!isAdmin()?'disabled title="운영자가 경기를 확정할 수 있어요"':'')}</div></div></section>`;}
+function laneDifference(r,i){
+  const d=points(r.blue[i].stat)-points(r.red[i].stat);
+  const text=d>0?'◀ '+d:d<0?(-d)+' ▶':'동점';
+  return `<strong class="${d>0?'sky':d<0?'rose':''}" title="${d? (d>0?'블루':'레드')+'팀 '+Math.abs(d)+'점 우세':'동점'}">${text}</strong>`;
+}
 function slot(p,i,color){
   const s=p.stat,id=p.player.id,current=laneRating(p.player,s),lock=teamLocks[id]||locks[id];
-  return `<button class="battle-slot" data-action="select-swap" data-id="${escape(id)}" aria-pressed="${selectedSwap===id}" aria-label="${escape(p.player.name)} ${color==='blue'?'블루':'레드'} ${LANES[i].name} 교환 선택">
-    <span class="fighter" title="${escape(p.player.name)} · 등록 ${escape(tierLabel(s))} → 내전 ${escape(current)}"><b>${escape(p.player.name)}</b>${lock?'<small>고정</small>':''}<span title="등록 → 내전">${shorthand(tierLabel(s))} → ${shorthand(current)}</span></span>
-    ${compactMost3(p.player)}
-    <span class="power">${points(s).toLocaleString()}<small>내전 ${appliedWeight(league.periods.at(-1),id,s.lane,weight)}%</small></span>
+  const season=league.periods.at(-1),record=season.rows.get(id+'/'+s.lane);
+  const rate=record?Math.round(100*record.wins/record.games)+'%':'기록 없음';
+  const full=formationView==='full';
+  return `<button class="battle-slot ${color}" data-action="select-swap" data-id="${escape(id)}" aria-pressed="${selectedSwap===id}" aria-label="${escape(p.player.name)} ${color==='blue'?'블루':'레드'} ${LANES[i].name} 교환 선택">
+    <span class="fighter" title="${escape(p.player.name)}"><b>${escape(p.player.name)}</b>${lock?'<small>고정</small>':''}</span>
+    ${full?compactMost3(p.player):''}
+    <span class="slot-tier" title="내전 ${escape(current)}">${full?`<small title="등록 ${escape(tierLabel(s))}">${shorthand(tierLabel(s))} → </small>`:''}${shorthand(current)}
+      ${full?`<small class="slot-rate" title="시즌 ${laneName(s.lane)} 승률 · ${record?.games||0}전">${record?'승률 '+rate:rate}</small>`:''}</span>
+    <span class="power">${points(s).toLocaleString()}${full?`<small>내전 ${appliedWeight(season,id,s.lane,weight)}%</small>`:''}</span>
   </button>`;
 }
 function laneTable(p,period=league.periods.at(-1),home=false){
@@ -272,7 +285,7 @@ function statisticsPage(){const stats=buildMatchStats(filteredRecords(),state.pl
 function statsPage(){
   return `${headline('전적 및 통계')}
     ${segments('stats-tab',[['league','시즌 전적'],['statistics','승률 통계'],['pairs','듀오 및 라이벌']],statTab)}
-    ${statTab==='statistics'?`<div class="league league-row"><select id="record-period" aria-label="기록 시즌"><option value="">전체 시즌</option>${league.periods.map((s,i)=>`<option value="${i}" ${String(i)===historyPeriod?'selected':''}>${escape(s.name)}</option>`).join('')}</select></div>${statisticsPage()}`:leaguePage(league,view,false,statTab==='pairs')}`;
+    ${statTab==='statistics'?`<div class="league league-row"><select id="record-period" aria-label="기록 시즌"><option value="">전체 시즌</option>${league.periods.map((s,i)=>`<option value="${i}" ${String(i)===historyPeriod?'selected':''}>${escape(s.name)}</option>`).join('')}</select></div>${statisticsPage()}`:leaguePage(league,view,false,statTab==='pairs',state.players)}`;
 }
 function statisticsRows(stats=buildMatchStats(filteredRecords(),state.players)){const query=statSearch.trim().toLocaleLowerCase(),rows=stats[statView].filter(r=>r.games>=statMinGames&&(`${r.name||''} ${r.championName||''}`).toLocaleLowerCase().includes(query)&&(statView!=='playerChampions'||statPerson==='all'||r.playerId===statPerson)).sort((a,b)=>b[statSort]-a[statSort]||b.games-a.games||b.wins-a.wins||(`${a.name||''}${a.championName||''}${a.playerId||''}`).localeCompare(`${b.name||''}${b.championName||''}${b.playerId||''}`,'ko'));if(!rows.length)return `<div class="empty-state stats-empty">${icon('trophy')}<h3>${stats.completedMatches?'표시할 전적이 없어요.':'아직 결과가 입력된 경기가 없어요.'}</h3><p>${stats.completedMatches?(statView==='players'?'검색어와 최소 전적 조건을 확인해주세요.':'경기 기록에서 실제 플레이한 챔피언을 등록하거나 검색 조건을 바꿔주세요.'):'경기 기록에서 승리 팀을 입력하면 통계가 쌓여요.'}</p></div>`;return `<table class="statistics-table"><caption class="sr-only">${statView==='players'?'사람별':statView==='champions'?'챔피언별':'사람별 챔피언'} 내전 승률</caption><thead><tr><th scope="col">${statView==='players'?'멤버':statView==='champions'?'챔피언':'멤버 / 챔피언'}</th><th scope="col">전적</th><th scope="col">승</th><th scope="col">패</th><th scope="col">승률</th></tr></thead><tbody>${rows.map(r=>`<tr><th scope="row"><span class="stat-identity">${r.championId?`<img src="${championImage(r.championId)}" alt="" loading="lazy"/>`:''}<span class="stat-names">${r.name?`${statView==='players'?`<button class="text-btn stat-person-link" data-action="stats-person-detail" data-id="${escape(r.playerId)}" title="${escape(r.name)} 챔피언별 전적">${escape(r.name)}</button>`:`<strong>${escape(r.name)}</strong>`}${r.archived?'<small class="muted">보관한 멤버</small>':''}`:''}${r.championName?`<span class="${r.name?'muted small':''}">${escape(r.championName)}</span>`:''}</span></span></th><td>${r.games}<small>전</small></td><td class="win-count">${r.wins}</td><td class="loss-count">${r.losses}</td><td><strong class="win-rate">${r.winRate.toLocaleString('ko-KR',{maximumFractionDigits:1})}<small>%</small></strong></td></tr>`).join('')}</tbody></table>`;}
 
@@ -307,7 +320,18 @@ function showReset(){
   authEmail=modal.querySelector('[name="email"]')?.value||authEmail;
   showModal('비밀번호를 다시 설정해요.',`<p class="modal-description">가입할 때 사용한 이메일을 입력하면 비밀번호 재설정 안내를 보내드려요.</p><form id="reset-form"><label class="field">이메일<input type="email" name="email" autocomplete="email" value="${escape(authEmail)}" placeholder="name@example.com" required/></label><button type="submit" class="btn primary wide">재설정 메일 보내기</button><div class="inline-error" id="auth-error" role="alert"></div></form>`,btn('로그인으로 돌아가기','login','ghost'));
 }
-function compactMost3(p){const signatures=signatureChampions(p),most=mostPlayedChampions(matchStats,p.id);return `<div class="player-champion-summary"><div class="most3-compact signature-summary" aria-label="${escape(p.name)} 시그니쳐"><span>시그니쳐</span>${signatures.length?signatures.map((id,i)=>`<img src="${championImage(id)}" alt="시그니쳐 ${i+1} ${escape(championById.get(id)?.name||id)}" title="시그니쳐 · ${escape(championById.get(id)?.name||id)}" loading="lazy"/>`).join(''):'<small class="muted">미등록</small>'}</div><div class="most3-compact actual-most" aria-label="${escape(p.name)} 실제 플레이 모스트 3"><span>모스트 3</span>${most.length?most.map((c,i)=>`<img src="${championImage(c.championId)}" alt="모스트 ${i+1} ${escape(c.championName)} ${c.games}전" title="${escape(c.championName)} · ${c.games}전 ${c.wins}승 ${c.losses}패" loading="lazy"/>`).join(''):'<small class="muted">기록 없음</small>'}</div></div>`;}
+function compactMost3(p){
+  const picks=mostPlayedChampions(matchStats,p.id);
+  function row(label,ids){
+    return `<span class="most3-compact" aria-label="${label}"><span>${label}</span>${Array.from({length:3},(_,i)=>{
+      const id=ids[i],c=championById.get(id);
+      if(!c)return '<i class="blank-pick" aria-hidden="true"></i>';
+      const detail=label==='모스트 3'?' · '+picks[i].games+'전 '+picks[i].wins+'승 '+picks[i].losses+'패':'';
+      return `<img src="${championImage(id)}" alt="${escape(c.name)}" title="${label} · ${escape(c.name)}${detail}">`;
+    }).join('')}</span>`;
+  }
+  return `<span class="player-champion-summary">${row('시그니쳐',signatureChampions(p))}${row('모스트 3',picks.map(c=>c.championId))}</span>`;
+}
 function most3Markup(p){const signatures=signatureChampions(p),most=mostPlayedChampions(matchStats,p.id);return `<div class="profile-champion-summary"><div class="most3-display"><span class="small muted">시그니쳐</span>${signatures.map(id=>`<span class="champion-chip"><img loading="lazy" src="${championImage(id)}" alt=""/><span>${escape(championById.get(id)?.name||id)}</span></span>`).join('')||'<span class="small muted">미등록</span>'}</div><div class="most3-display"><span class="small muted">모스트 3</span>${most.map(c=>`<span class="champion-chip"><img loading="lazy" src="${championImage(c.championId)}" alt=""/><span>${escape(c.championName)} <small class="muted">${c.games}전 · ${Math.round(c.wins*100/c.games)}%</small></span></span>`).join('')||'<span class="small muted">결과가 입력된 플레이 기록 없음</span>'}</div></div>`;}
 function championPicker(){return `<section class="champion-picker"><div class="lane-editor-heading"><strong>시그니쳐</strong><span class="note">직접 선택 · 최대 3명</span></div><div class="champion-slots">${[0,1,2].map(i=>{const id=editor.signature?.[i];return id?`<div class="champion-slot"><img src="${championImage(id)}" alt=""/><strong>${i+1}. ${escape(championById.get(id)?.name||id)}</strong><div>${i?btn('앞으로','champion-up','compact ghost',`data-index="${i}" aria-label="${escape(championById.get(id)?.name)} 순위 올리기"`):''}${btn('해제','champion-remove','compact ghost',`data-index="${i}" aria-label="${escape(championById.get(id)?.name)} 선택 해제"`)}</div></div>`:`<div class="champion-slot empty">${i+1}순위 · 챔피언 선택</div>`;}).join('')}</div><label class="field">챔피언 검색<input id="champion-search" type="search" placeholder="챔피언 이름 검색" value="${escape(championSearch)}" autocomplete="off"/></label><div id="champion-results" class="champion-results">${championResults()}</div><p class="note">Riot Data Dragon · ${championVersion} · 직접 선택한 시그니쳐예요. 모스트 3는 경기 기록으로 자동 집계해요.</p></section>`;}
 function championResults(){const results=searchChampions(championSearch);return results.length?results.map(c=>{const chosen=editor.signature?.includes(c.id);return `<button type="button" class="champion-option ${chosen?'selected':''}" data-action="champion-add" data-id="${c.id}" ${chosen||(editor.signature?.length||0)>=3?'disabled':''} aria-label="${escape(c.name)} 선택" aria-pressed="${!!chosen}"><img src="${championImage(c.id)}" alt="" loading="lazy"/><span>${escape(c.name)}</span></button>`;}).join(''):'<p class="note">검색 결과가 없어요.</p>';}
@@ -377,6 +401,11 @@ async function action(button){const a=button.dataset.action,id=button.dataset.id
     day='';historyPeriod='';historyView='matches';closedDays.clear();openedDates.clear();
     expandedMatches.clear();openedDates.add(dayKey(m.createdAt));expandedMatches.add(id);location.hash='history';return;
   }
+  if(a==='formation-view'){
+    formationView=value==='brief'?'brief':'full';
+    try{localStorage.setItem(TEAM_VIEW,formationView);}catch{toast('이 기기에서 보기 설정을 저장하지 못했어요.');}
+    render();return;
+  }
   if(a==='mobile-roster'){rosterOpen=!rosterOpen;render();return;}
   if(a==='tune'){optionsOpen=!optionsOpen;render();return;}
   if(a==='toggle-tier'){showRegistered=!showRegistered;render();return;}
@@ -398,7 +427,18 @@ async function action(button){const a=button.dataset.action,id=button.dataset.id
   if(a==='restore-match')return setMatchDeleted(id,false);
   if(a==='toggle-match'){if(!state.matches.some(m=>m.id===id))return;expandedMatches.has(id)?expandedMatches.delete(id):expandedMatches.add(id);render();return;}
   if(a==='add-pair'||a==='remove-pair'){const type=button.dataset.type;if(!['same','different'].includes(type))return;const rows=type==='same'?same:different;if(a==='add-pair'){if(rows.length>=MAX_TEAM_PAIRS)return;rows.push(['','']);}else rows.splice(index,1);invalidate();render();root.querySelector('.fold')?.setAttribute('open','');return;}
-  if(a==='show-record'){const list=root.querySelector('.ladder>div').scrollTop;view.person=id;render();root.querySelector('.ladder>div').scrollTop=list;if(innerWidth<961)root.querySelector('.ladder article')?.scrollIntoView({block:'start'});return;}
+  if(a==='card-lane'){
+    const active=root.querySelector('.ladder [data-action="show-record"][aria-pressed="true"]');
+    const card=root.querySelector('.ladder article');
+    if(!active||!card)return;
+    const period=league.periods[view.season]||league.periods.at(-1);
+    view.person=active.dataset.id;view.cardLane=value;
+    const profile=state.players.find(p=>p.id===view.person);
+    card.innerHTML=playerCard(period,{id:view.person,name:active.querySelector('b').textContent},value,profile,statTab==='pairs');
+    card.querySelector('[aria-pressed="true"]')?.focus({preventScroll:true});
+    return;
+  }
+  if(a==='show-record'){view.cardLane='';const list=root.querySelector('.ladder>div').scrollTop;view.person=id;render();root.querySelector('.ladder>div').scrollTop=list;if(innerWidth<961)root.querySelector('.ladder article')?.scrollIntoView({block:'start'});return;}
   if(a==='fold-day'){const set=id===historyToday?closedDays:openedDates;set.has(id)?set.delete(id):set.add(id);render();return;}
   if(a==='clear-day'){day='';render();return;}
   if(a==='start-draft'){placementOptions();invalidate();picks=[];render();document.querySelector('#draft')?.scrollIntoView({block:'center'});return;}
@@ -469,8 +509,8 @@ function friendlyError(error){return authError(error)||(error.code==='permission
 modal.addEventListener('click',event=>{if(event.target.closest('.more-links a'))modal.close();});
 document.addEventListener('click',event=>{const b=event.target.closest('button[data-action]');if(!b||b.disabled)return;event.preventDefault();safe(()=>action(b),b);});
 document.addEventListener('change',event=>{const t=event.target;if(t.id==='home-period'){homeSeason=t.value;render();return;}if(t.id==='rating-weight'){weight=t.value==='auto'?'auto':Number(t.value);invalidate();render();return;}
-  if(t.id==='league-period'){view.season=Number(t.value);render();return;}
-  if(t.id==='league-lane'){view.lane=t.value;render();return;}
+  if(t.id==='league-period'){view.cardLane='';view.season=Number(t.value);render();return;}
+  if(t.id==='league-lane'){view.cardLane='';view.lane=t.value;render();return;}
   if(t.id==='record-period'){historyPeriod=t.value;statPerson='all';render();return;}
   if(t.id==='record-day'){day=t.value;render();return;}
   if(t.id==='stats-person'){statPerson=t.value;render();}if(t.id==='stats-min-games'){statMinGames=Number(t.value);render();}if(t.id==='stats-sort'){statSort=t.value;render();}if(t.matches('[data-select]')){if(t.checked&&selected.size>=10){t.checked=false;toast('참가 멤버는 10명까지 선택할 수 있어요.');return;}t.checked?selected.add(t.dataset.select):selected.delete(t.dataset.select);locks=Object.fromEntries(Object.entries(locks).filter(([id])=>selected.has(id)));invalidate();persist();render();}

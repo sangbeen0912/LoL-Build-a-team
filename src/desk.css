@@ -329,3 +329,78 @@ body #modal{border-radius:8px}
   .desk .btn{white-space:normal}
   .desk .league-row{gap:6px}
 }
+/* Independent lane selector inside the season card */
+.card-lanes{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:3px;margin:14px 0}
+.desk .ladder .card-lanes button{display:block;padding:8px 0;text-align:center;font-size:13px;background:var(--raised);border:1px solid transparent;border-radius:4px}
+.desk .ladder .card-lanes button[aria-pressed=true]{background:var(--focus);color:#eaf1ff;border-color:#4e6795}
+.lane-summary{margin-top:14px}
+.desk .ladder .lane-summary button{padding:3px 0;justify-content:center;color:var(--blue);border:0}
+.desk .ladder .lane-summary tr:hover{background:var(--raised)}
+.lane-summary th,.lane-summary td{font-size:clamp(11px,1.1vw,13px)}
+@media(max-width:520px){
+  .desk .ladder .card-lanes button{font-size:11px}
+  .lane-summary{table-layout:fixed}
+  .lane-summary th:first-child{width:15%}
+  .lane-summary th:nth-child(2),.lane-summary th:nth-child(3){width:23%}
+  .lane-summary td{word-break:keep-all;overflow-wrap:anywhere}
+}
+/* Only reverse grid placement. Keep names, rank codes and numbers left-to-right. */
+.formation{container-type:inline-size}
+.formation .result-heading{display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap}
+.formation .result-heading .segments{margin:0}
+.formation .segments button{padding:7px 11px;font-size:12px}
+.formation .swap-mid{font-size:11px;line-height:1.25;padding:0}
+.formation .swap-mid strong{font-size:11px;white-space:nowrap}
+.formation .versus{height:78px}
+.formation .brief .versus{height:58px}
+.formation .battle-slot{
+  --pick:19px;display:grid;grid-template-columns:minmax(0,1fr) 102px 73px 59px;
+  grid-template-rows:100%;gap:5px;padding:6px 8px;min-height:0;text-align:start;
+}
+.formation .battle-slot.red{direction:rtl}
+.formation .battle-slot>*{direction:ltr;min-width:0;grid-row:1;grid-column:auto}
+.formation .red .fighter{text-align:right}
+.formation .red .power{text-align:left}
+.formation .fighter small{font-size:10px}
+.formation .slot-tier{white-space:nowrap;text-align:center;line-height:1.5}
+.formation .slot-tier small{color:var(--muted);font-size:11px}
+.formation .slot-rate{display:block}
+.formation .player-champion-summary{display:grid;gap:4px;grid-row:1;grid-column:auto}
+.formation .battle-slot .most3-compact{display:flex;flex-wrap:nowrap;align-items:center;gap:2px;min-height:0}
+.formation .red .most3-compact{flex-direction:row-reverse}
+.formation .red .most3-compact>span{text-align:right}
+.formation .battle-slot .most3-compact>span{min-width:38px;font-size:10px}
+.formation .battle-slot .most3-compact :is(img,.blank-pick){display:block;width:var(--pick);height:var(--pick);border-radius:3px;flex:none}
+.blank-pick{border:1px dashed #444958;background:#1b1d22}
+.formation .brief .battle-slot{grid-template-columns:minmax(0,1fr) 42px 60px}
+@container (max-width:750px){
+  .formation .full .versus{height:94px}
+  .formation .full .battle-slot{--pick:17px;grid-template-columns:minmax(0,1fr) 74px 55px;grid-template-rows:38px 40px;gap:2px}
+  .formation .full .player-champion-summary{grid-column:1/-1;grid-row:2;display:flex;justify-content:space-between;align-items:center}
+  .formation .red .player-champion-summary{flex-direction:row-reverse}
+  .formation .fighter b{font-size:12px}
+}
+@container (max-width:530px){
+  .formation .result-heading{justify-content:center}
+  .formation .result-heading .result-tabs{width:100%;justify-content:center}
+  .formation .result-heading .segments{width:100%}
+  .formation .segments button{flex:1}
+  .formation .versus,.formation .scoreline{grid-template-columns:minmax(0,1fr) 48px minmax(0,1fr)}
+  .formation .swap-mid strong{font-size:10px;white-space:normal}
+  .formation .full .versus{height:106px}
+  .formation .full .battle-slot{--pick:16px;padding:4px;grid-template-columns:minmax(0,1fr) 49px;grid-template-rows:22px 32px 38px}
+  .formation .full .fighter{display:flex;gap:3px;grid-column:1/-1;grid-row:1}
+  .formation .red .fighter{justify-content:flex-end}
+  .formation .full .player-champion-summary{grid-row:3;display:grid;gap:2px}
+  .formation .red .player-champion-summary{justify-content:end}
+  .formation .full :is(.slot-tier,.power){grid-row:2}
+  .formation .slot-tier,.formation .slot-tier small,.formation .slot-tier .tier{font-size:10px}
+  .formation .power{font-size:12px}
+  .formation .scoreline small{font-size:10px}
+  .formation .brief .battle-slot{grid-template-columns:minmax(0,1fr) 48px;grid-template-rows:repeat(2,1fr);padding:5px;gap:0}
+  .formation .brief .power{grid-column:2;grid-row:1/3}
+  .formation .brief .slot-tier{grid-row:2;text-align:left}
+  .formation .brief .red .slot-tier{text-align:right}
+  .formation .brief .fighter{display:flex}
+  .formation .brief .fighter small{display:none}
+}

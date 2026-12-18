@@ -110,6 +110,32 @@ test('only the KST current date opens by default, and older dates toggle indepen
   assert.ok(!toggled.includes(card(list[2])));
   assert.doesNotMatch(output(undefined,undefined,'2026-12-19'),/article/);
 });
+test('player card isolates lane graphs, champions and pair records from the list filter',()=>{
+  const a=game(1),b=structuredClone(a),id=a.blue[0].player.id;
+  a.championPicks={[id]:'Ahri'};
+  b.id='2';b.createdAt=2;b.result='red';b.championPicks={[id]:'Garen'};
+  [b.blue[0],b.blue[1]]=[b.blue[1],b.blue[0]];
+  [b.blue[3],b.red[3]]=[b.red[3],b.blue[3]];
+  const data=computeLeague([b,a]);
+  const card=cardLane=>leaguePage(data,{person:id,lane:'top',cardLane},false,false,players).split('<article>')[1];
+  assert.match(card(''),/lane-summary/);
+  assert.match(card(''),/2전 1승 1패/);
+  assert.doesNotMatch(card(''),/class="trend"/);
+  assert.equal(card('jungle').match(/class="trend"/g).length,1);
+  assert.match(card('jungle'),/가렌 1전/);
+  assert.doesNotMatch(card('jungle'),/아리/);
+  assert.match(card('top'),/아리 1전/);
+  assert.ok(card('top').split('듀오 · 같은 팀 전적')[1].includes(a.blue[3].player.name));
+  assert.ok(!card('jungle').split('듀오 · 같은 팀 전적')[1].includes(a.blue[3].player.name));
+  assert.match(card('mid'),/미드 · 기록 없음/);
+  assert.doesNotMatch(card('mid'),/class="trend"|가렌|아리/);
+});
+test('a profile without completed matches opens its own empty card',()=>{
+  const person={id:'unused',name:'신규 멤버',stats:[]};
+  const html=leaguePage(computeLeague([first]),{person:person.id},false,false,[person]);
+  assert.match(html,/신규 멤버 · 전적 카드/);
+  assert.match(html,/empty-mini">기록 없음/);
+});
 test('KST dates and tier boundaries',()=>{
   assert.equal(dayKey(Date.UTC(2026,10,30,15)),'2026-12-01');
   assert.equal(tierName(2499),'에메랄드 1');
