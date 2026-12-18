@@ -1,0 +1,105 @@
+import {points,TIERS,LANES,buildTeams} from './domain.js';
+
+export const dayKey=t=>new Date(t+32400000).toISOString().slice(0,10);
+export function divisions(events=[]){
+  const periods=[{name:'프리시즌',start:0,carry:0}];
+  for(const e of events){
+    periods.at(-1).end=e.at;
+    periods.push({name:e.name||'비시즌 '+(periods.length/2),start:e.at,carry:e.carry,off:!e.name});
+  }
+  return periods;
+}
+export function tierName(n){
+  if(n>=3000)return TIERS[Math.min(9,7+Math.floor((n-3000)/300))];
+  const i=Math.max(0,Math.min(27,Math.floor(n/100)-1));
+  return TIERS[Math.floor(i/4)]+' '+(4-i%4);
+}
+export function computeLeague(matches,events=[]){
+  const periods=divisions(events),changes=new Map();
+  const ordered=matches.filter(m=>!m.deleted).sort((a,b)=>a.createdAt-b.createdAt||a.id.localeCompare(b.id));
+  let previous=new Map(),cursor=0;
+  for(const period of periods){
+    const rows=new Map(),records=[],base=new Map();
+    for(const [id,r] of previous)base.set(id,r.offset*period.carry/100);
+    if(!period.off)previous=new Map();
+    while(cursor<ordered.length && ordered[cursor].createdAt<(period.end??Infinity)){
+      const m=ordered[cursor++];
+      records.push(m);
+      if(!['blue','red'].includes(m.result))continue;
+      const sides=['blue','red'].map(color=>m[color].map((p,i)=>{
+        const lane=LANES[i].id,id=p.player.id,key=id+'/'+lane;
+        if(!rows.has(key)){
+          const raw=points({...p.stat,adjusted:undefined});
+          const initial=raw+Math.round(base.get(key)||0);
+          rows.set(key,{id,lane,name:p.player.name,initial,raw,score:initial,wins:0,games:0,series:[initial],mates:new Map(),foes:new Map(),picks:new Map()});
+        }
+        return rows.get(key);
+      }));
+      const totals=sides.map(team=>team.reduce((s,r)=>s+r.score,0));
+      const winner=m.result==='blue'?0:1;
+      const gain=period.off?0:25+Math.round(10*Math.tanh((totals[1-winner]-totals[winner])/1000));
+      const delta=new Map();
+      sides.forEach((team,i)=>team.forEach(r=>{
+        const won=i===winner,d=won?gain:-gain;
+        r.games++;r.wins+=Number(won);r.score+=d;r.offset=r.score-r.raw;
+        r.series.push(r.score);r.name=m[['blue','red'][i]].find(p=>p.player.id===r.id).player.name;
+        delta.set(r.id,d);
+        const pick=m.championPicks?.[r.id];
+        if(pick)r.picks.set(pick,(r.picks.get(pick)||0)+1);
+        sides.forEach((others,j)=>others.forEach(o=>{
+          if(o.id===r.id)return;
+          const map=i===j?r.mates:r.foes;
+          const pair=map.get(o.id)||{id:o.id,name:o.name,games:0,wins:0};
+          pair.games++;pair.wins+=Number(won);map.set(o.id,pair);
+        }));
+        if(!period.off)previous.set(r.id+'/'+r.lane,r);
+      }));
+      if(!period.off)changes.set(m.id,delta);
+    }
+    Object.assign(period,{rows,records,base});
+  }
+  return {periods,changes};
+}
+export function rated(players,period,weight){
+  return players.map(p=>({...p,stats:p.stats.map(s=>{
+    const {adjusted,...raw}=s;
+    const key=p.id+'/'+s.lane,row=period.rows.get(key);
+    if(!weight||period.off||(!row&&!period.base.has(key)))return raw;
+    const rating=row?.score??points(raw)+Math.round(period.base.get(key));
+    return {...raw,adjusted:Math.round((points(raw)*(100-weight)+rating*weight)*2/100)/2};
+  })}));
+}
+export function earnedTitles(player,definitions=[]){
+  return definitions.filter(item=>item.unlocked(player)).map(item=>item.name);
+}
+export function standings(period,lane){
+  const list=new Map();
+  for(const r of period.rows.values()){
+    if(lane && r.lane!==lane)continue;
+    if(!list.has(r.id))list.set(r.id,{id:r.id,name:r.name,games:0,wins:0,total:0,lanes:[],mates:new Map(),foes:new Map(),picks:new Map()});
+    const p=list.get(r.id);
+    p.games+=r.games;p.wins+=r.wins;p.total+=r.games*r.score;p.lanes.push(r);
+    for(const k of ['mates','foes'])for(const [id,v] of r[k]){
+      const old=p[k].get(id);
+      p[k].set(id,{...v,games:v.games+(old?.games||0),wins:v.wins+(old?.wins||0)});
+    }
+    for(const [id,n] of r.picks)p.picks.set(id,n+(p.picks.get(id)||0));
+  }
+  return [...list.values()].map(p=>{
+    p.score=Math.round(p.total/p.games);
+    p.titles=earnedTitles(p);
+    return p;
+  }).sort((a,b)=>b.score-a.score||b.wins-a.wins||a.name.localeCompare(b.name,'ko'));
+}
+export const turns=['blue','red','blue','red','blue','red','blue','red','blue','red'];
+export function draftOptions(players,options,picks){
+  const teamLocks={...options.teamLocks};
+  if(new Set(picks).size!==picks.length||picks.length>10)throw Error('중복 지명할 수 없어요.');
+  picks.forEach((id,i)=>{
+    if(!players.some(p=>p.id===id)||teamLocks[id]&&teamLocks[id]!==turns[i])throw Error('참가자와 팀 고정을 확인해주세요.');
+    teamLocks[id]=turns[i];
+  });
+  const next={...options,teamLocks};
+  if(!buildTeams(players,{...next,firstOnly:true}).results.length)throw Error('이 지명으로는 라인과 팀 조건을 충족할 수 없어요. 다른 멤버를 선택해주세요.');
+  return next;
+}

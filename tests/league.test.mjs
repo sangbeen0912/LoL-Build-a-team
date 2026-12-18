@@ -1,0 +1,75 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {demoState,points,buildTeams,LANES} from '../src/domain.js';
+import {computeLeague,dayKey,draftOptions,standings,rated,earnedTitles,tierName} from '../src/league.js';
+import {leaguePage,plot,dateList} from '../src/league-view.js';
+
+const players=demoState().players.slice(0,10);
+const order=[0,5,1,6,2,7,3,8,4,9].map(i=>players[i].id);
+const game=(at,result='blue')=>({id:String(at),createdAt:at,result,...buildTeams(players).results[0]});
+const first=game(1),top=first.blue[0],key=top.player.id+'/top';
+const events=[{at:2,name:'A',carry:100},{at:4,name:'',carry:0},{at:6,name:'B',carry:50}];
+test('KST dates and tier boundaries',()=>{
+  assert.equal(dayKey(Date.UTC(2026,10,30,15)),'2026-12-01');
+  assert.equal(tierName(2499),'에메랄드 1');
+  assert.equal(tierName(2500),'다이아몬드 4');
+});
+test('result replay preserves snapshots and ignores pending games',()=>{
+  const games=[game(3,null),first],before=structuredClone(games);
+  const {changes,periods}=computeLeague(games);
+  assert.deepEqual(games,before);
+  assert.equal(changes.size,1);
+  assert.equal(periods[0].rows.size,10);
+  const delta=[...changes.get('1').values()];
+  assert.equal(delta.reduce((s,n)=>s+n,0),0);
+  assert.ok(delta.every(n=>Math.abs(n)>=15&&Math.abs(n)<=35));
+  assert.ok(periods[0].rows.get(key).offset>0);
+  assert.ok(computeLeague([game(1,'red')]).periods[0].rows.get(key).offset<0);
+});
+test('deleted results disappear and restore without double counting',()=>{
+  const m=game(3);
+  assert.deepEqual(computeLeague([{...first,deleted:true},m]),computeLeague([m]));
+  assert.deepEqual(computeLeague([{...first,deleted:false},m]).changes,computeLeague([m,first]).changes);
+});
+test('rankings count allies, opponents and played lanes only',()=>{
+  const period=computeLeague([first]).periods[0],rows=standings(period,'top');
+  assert.equal(rows.length,2);
+  assert.equal(rows[0].mates.size,4);
+  assert.equal(rows[0].foes.size,5);
+  assert.deepEqual(rows[0].titles,[]);
+  assert.deepEqual(earnedTitles(rows[0],[{name:'test',unlocked:()=>true}]),['test']);
+});
+test('adjustment blends only the played lane',()=>{
+  const period=computeLeague([first]).periods[0];
+  for(const n of [0,60,100]){
+    const [p]=rated([top.player],period,n);
+    for(const s of p.stats){
+      const raw=points(top.player.stats.find(v=>v.lane===s.lane));
+      assert.equal(points(s),raw+(s.lane==='top'?Math.round(period.rows.get(key).offset*n/50)/2:0));
+    }
+  }
+});
+test('season boundaries, off-season and first-game carry',()=>{
+  const {periods,changes}=computeLeague([first,game(2),game(5)],events);
+  assert.deepEqual(periods.map(s=>s.records.length),[1,1,1,0]);
+  assert.equal(periods[1].rows.get(key).initial,periods[0].rows.get(key).score);
+  assert.equal(changes.has('5'),false);
+  const s=rated([top.player],periods[3],100)[0].stats.find(s=>s.lane==='top');
+  assert.equal(points(s),points(top.stat)+Math.round(periods[1].rows.get(key).offset/2));
+});
+test('draft respects locks, forbidden pairs and all ten turns',()=>{
+  assert.throws(()=>draftOptions(players,{teamLocks:{[order[0]]:'red'}},order.slice(0,1)));
+  assert.throws(()=>draftOptions(players,{same:[[order[0],order[1]]]},order.slice(0,2)));
+  assert.throws(()=>draftOptions(players,{},[order[0],order[0]]));
+  const r=buildTeams(players,draftOptions(players,{},order)).results[0];
+  assert.deepEqual(new Set(r.blue.map(e=>e.player.id)),new Set(order.filter((_,i)=>i%2===0)));
+  assert.deepEqual(r.red.map(e=>e.lane),LANES.map(l=>l.id));
+});
+test('views render graph, date groups and admin-only controls',()=>{
+  const data=computeLeague([first]);
+  assert.match(plot(first),/polygon/);
+  assert.match(leaguePage(data,{},true),/시즌 시작/);
+  assert.doesNotMatch(leaguePage(data,{},false),/시즌 시작/);
+  assert.match(leaguePage(data,{},false),/전적 카드/);
+  assert.doesNotMatch(dateList([first],()=>'<article>',new Set([dayKey(1)])),/article/);
+});

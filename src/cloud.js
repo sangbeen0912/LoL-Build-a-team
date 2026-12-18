@@ -178,6 +178,14 @@ export class CloudStore {
       tx.update(requestRef,{status:approve?'approved':'rejected'});
     });
   }
+  async appendSeason(event,length) {
+    const ref=this.ref('groups',this.groupId);
+    await this.f.runTransaction(this.db,async tx=>{
+      const events=(await tx.get(ref)).data().seasonEvents||[];
+      if(events.length!==length)throw Error('시즌이 변경됐어요. 다시 확인해주세요.');
+      tx.update(ref,{seasonEvents:[...events,event]});
+    });
+  }
   async rename(name) { await this.f.updateDoc(this.ref('groups',this.groupId),{name}); }
   async setRole(uid,role) { await this.f.updateDoc(this.ref('groups',this.groupId,'members',uid),{role}); }
 }

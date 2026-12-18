@@ -1,0 +1,64 @@
+import {LANES,laneName,points} from './domain.js';
+import {tierName,standings,turns,dayKey} from './league.js';
+
+const esc=v=>String(v).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const option=(v,label,current)=>`<option value="${esc(v)}" ${v===current?'selected':''}>${esc(label)}</option>`;
+const button=(a,label,id='')=>`<button type="button" class="btn compact ghost" data-action="${a}" data-id="${esc(id)}">${esc(label)}</button>`;
+const win=p=>`${p.wins}승 ${p.games-p.wins}패 · ${Math.round(p.wins*100/p.games)}%`;
+export function plot(r){
+  const max=Math.max(100,...[...r.blue,...r.red].map(p=>points(p.stat)));
+  const xy=(i,d)=>[160+Math.sin(i*2*Math.PI/5)*d,132-Math.cos(i*2*Math.PI/5)*d];
+  const ring=fn=>LANES.map((_,i)=>xy(i,fn(i))).join(' ');
+  return `<div class="radar league"><svg viewBox="0 0 320 255" role="img" aria-label="라인별 편성 점수 비교">
+    ${[22,44,66,88].map(d=>`<polygon fill="none" stroke="#475160" points="${ring(()=>d)}"/>`).join('')}
+    ${['blue','red'].map((k,i)=>`<polygon fill-opacity=".15" stroke-width="2" stroke="${i?'#ff8594':'#62baff'}" fill="${i?'#ff8594':'#62baff'}" points="${ring(j=>88*Math.max(0,points(r[k][j].stat))/max)}"/>`).join('')}
+    ${LANES.map((l,i)=>`<text x="${xy(i,112)[0]}" y="${xy(i,112)[1]+4}" text-anchor="middle" fill="#eee" font-size="12">${l.name}</text>`).join('')}</svg>
+    <div><b>라인별 전력</b><p><span class="sky">블루</span> / <span class="rose">레드</span></p>${LANES.map((l,i)=>`<p>${l.name}　<span class="sky">${points(r.blue[i].stat)}</span> / <span class="rose">${points(r.red[i].stat)}</span></p>`).join('')}</div></div>`;
+}
+export function drafting(players,picks){
+  if(!picks)return '';
+  const n=picks.length;
+  return `<section id="draft" class="league panel panel-pad"><h2>팀장 드래프트 · ${n}/10</h2>
+  <p>${n===10?'지명이 끝났어요. 팀을 유지하고 라인을 최적화해요.':(turns[n]==='blue'?'블루':'레드')+(n<2?' 팀장을 선택하세요.':' 팀장이 지명할 차례예요.')}</p>
+  ${['블루','레드'].map((label,i)=>`<p class="${i?'rose':'sky'}">${label}　${picks.filter((_,j)=>j%2===i).map((id,j)=>(j?'':'★ ')+esc(players.find(p=>p.id===id)?.name||'')).join(' · ')}</p>`).join('')}
+  <div class="league-row">${players.filter(p=>!picks.includes(p.id)).map(p=>button('pick-draft',p.name+' · '+p.stats.map(s=>laneName(s.lane)).join('/'),p.id)).join('')}</div>
+  <div class="league-row">${n?button('undo-draft','한 단계 취소'):''}${button('stop-draft','드래프트 종료')}${n===10?button('finish-draft','지명한 팀으로 편성'):''}</div></section>`;
+}
+export function dateList(matches,card,closed){
+  const dates=new Map();
+  for(const m of matches){
+    const key=dayKey(m.createdAt);
+    if(!dates.has(key))dates.set(key,[]);
+    dates.get(key).push(m);
+  }
+  return [...dates].map(([key,ms])=>`<section class="league-day"><button class="btn ghost" aria-expanded="${!closed.has(key)}" data-action="fold-day" data-id="${key}">${closed.has(key)?'▸':'▾'}　${key}　·　${ms.length}경기</button>${closed.has(key)?'':ms.map(card).join('')}</section>`).join('');
+}
+function graph(r){
+  const high=Math.max(...r.series),low=Math.min(...r.series),d=r.score-r.initial;
+  const coords=r.series.map((v,i)=>[10+i*300/r.games,78-(v-low)*64/Math.max(1,high-low)]);
+  return `<div class="trend"><b>${laneName(r.lane)} · ${tierName(r.score)}　${r.score}점</b>
+  <p>${win(r)} · 최고 ${high}점</p>
+  <svg viewBox="0 0 320 90" role="img" aria-label="${laneName(r.lane)} 점수 변화 ${r.series.join(', ')}">
+  <polyline points="${coords.join(' ')}" fill="none" stroke="#b7f661" stroke-width="2"/>
+  ${coords.map(([x,y],i)=>`<circle cx="${x}" cy="${y}" r="3" fill="#dcffab"><title>${i}경기 · ${r.series[i]}점</title></circle>`).join('')}</svg>
+  시작 ${r.initial} → 현재 ${r.score} (${d>0?'+':''}${d})</div>`;
+}
+function pairs(map,label){
+  return `<details><summary>${label} · ${map.size}명</summary>${[...map.values()].sort((a,b)=>b.games-a.games||b.wins-a.wins).map(o=>`<p>${esc(o.name)}　${win(o)}</p>`).join('')}</details>`;
+}
+export function leaguePage(league,view,admin){
+  const current=league.periods.at(-1),period=league.periods[view.season]||current;
+  const rows=standings(period,view.lane),p=rows.find(r=>r.id===view.person)||rows[0];
+  const running=league.periods.length%2===0;
+  return `<section class="league panel panel-pad">
+    <h2>현재 · ${esc(current.name)}</h2>
+    <p>경기 확정 시각 기준 · 프리시즌도 점수에 반영해요. 시즌 종료 후 비시즌에는 전적만 쌓여요.</p>
+    ${admin?`<details><summary>시즌 관리</summary><div class="league-row">${running?button('season-end','현재 시즌 종료'):`<input id="season-name" maxlength="24" placeholder="새 시즌 이름" aria-label="새 시즌 이름"><select id="carry" aria-label="이전 시즌 보정분"><option value="0">보정 초기화</option><option value="50">보정 50% 유지</option><option value="100">보정 100% 유지</option></select>`+button('season-start','시즌 시작')}</div></details>`:''}
+    <div class="league-row"><select id="league-period" aria-label="시즌 선택">${league.periods.map((s,i)=>option(i,s.name+(s===current?' · 현재':' · '+dayKey(s.end)+' 종료'),league.periods.indexOf(period))).reverse().join('')}</select>
+    <select id="league-lane" aria-label="랭킹 라인">${option('','전체 라인',view.lane)}${LANES.map(l=>option(l.id,l.name,view.lane)).join('')}</select></div>
+    <p>전체 순위는 라인별 점수를 경기 수로 가중 평균해요. 승패에 따라 상대 전력 기준 15~35점이 변해요.</p>
+    ${p?`<div class="ladder"><div><h3>시즌 랭킹</h3>${rows.map((r,i)=>`<button type="button" aria-pressed="${r===p}" data-id="${esc(r.id)}" data-action="show-record"><b>${i+1}　${esc(r.name)}</b><span>${tierName(r.score)} · ${r.score}점<br>${win(r)}</span></button>`).join('')}</div>
+    <article><h2>${esc(p.name)} · 전적 카드</h2><p>${p.games}전 ${win(p)}</p><p>칭호　${p.titles.map(esc).join(' · ')||'없음'}</p>
+    ${p.lanes.map(graph).join('')}${pairs(p.foes,'라이벌 · 상대 전적')}${pairs(p.mates,'듀오 · 같은 팀 전적')}</article></div>`:'<p>선택한 시즌과 라인에 승패가 기록된 경기가 없어요.</p>'}
+  </section>`;
+}

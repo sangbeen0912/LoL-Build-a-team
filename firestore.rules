@@ -77,6 +77,19 @@ service cloud.firestore {
         && request.resource.data.createdAt is number;
       allow update: if admin(g) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name']) && smallString(request.resource.data.name,40);
       allow delete: if false;
+      function validSeasonEvent() {
+        let old = resource.data.get('seasonEvents', []);
+        let next = request.resource.data.seasonEvents;
+        let e = next[old.size()];
+        return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['seasonEvents'])
+          && next is list && next == old.concat([e])
+          && e is map && e.keys().hasOnly(['at','name','carry'])
+          && e.at is int && e.at > request.time.toMillis()-60000 && e.at < request.time.toMillis()+60000
+          && (old.size()==0 || e.at > old[old.size()-1].at)
+          && ((old.size()%2==0 && smallString(e.name,24) && e.carry in [0,50,100])
+            || (old.size()%2==1 && e.name=='' && e.carry==0));
+      }
+      allow update: if admin(g) && validSeasonEvent();
       match /members/{uid} {
         allow get: if signed() && (request.auth.uid == uid || member(g));
         allow list: if member(g);

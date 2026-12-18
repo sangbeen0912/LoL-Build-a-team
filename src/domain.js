@@ -11,6 +11,7 @@ export const tierKey = tier => ['iron','bronze','silver','gold','platinum','emer
 export const laneName = id => LANES.find(l => l.id === id)?.name || id;
 export function tierLabel(stat) { return `${stat.tier} ${TIERS.indexOf(stat.tier) >= 7 ? `${Number(stat.lp || 0)} LP` : stat.division}`; }
 export function points(stat) {
+  if(Number.isFinite(stat.adjusted))return stat.adjusted;
   const rank = TIERS.indexOf(stat.tier);
   return rank < 7 ? rank * 400 + (5 - Number(stat.division)) * 100 : 3000 + (rank - 7) * 300 + Number(stat.lp || 0) * .5;
 }
@@ -87,6 +88,7 @@ export function buildTeams(players, options = {}) {
         if (a.index === b.index || used & (1<<b.index) || teamLocks[b.player.id] === 'blue' || (!hasTeamLocks && depth === 0 && a.index > b.index)) continue;
         blue[lane] = a; red[lane] = b;
         recurse(depth+1,used | (1<<a.index) | (1<<b.index),blueMask | (1<<a.index),redMask | (1<<b.index));
+        if(options.firstOnly && best.length)return;
       }
     }
   }
