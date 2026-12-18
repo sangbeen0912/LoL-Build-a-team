@@ -97,6 +97,19 @@ test('team tiers show the assigned lane separately from the blended score',()=>{
   assert.match(teamTiers(next[1],top.player.id,stat),/이월/);
   assert.match(teamTiers(next[2],top.player.id,stat),/비시즌/);
 });
+test('only the KST current date opens by default, and older dates toggle independently',()=>{
+  const midnight=Date.UTC(2026,11,17,15);
+  const list=[game(midnight),game(midnight-1),game(midnight-86400001)];
+  const card=m=>'<article>'+m.id+'</article>';
+  const output=(closed,opened,today='2026-12-18')=>dateList(list,card,closed,opened,today);
+  assert.ok(output().includes(card(list[0])));
+  assert.ok(!output().includes(card(list[1])));
+  const toggled=output(new Set(['2026-12-18']),new Set(['2026-12-17']));
+  assert.ok(!toggled.includes(card(list[0])));
+  assert.ok(toggled.includes(card(list[1])));
+  assert.ok(!toggled.includes(card(list[2])));
+  assert.doesNotMatch(output(undefined,undefined,'2026-12-19'),/article/);
+});
 test('KST dates and tier boundaries',()=>{
   assert.equal(dayKey(Date.UTC(2026,10,30,15)),'2026-12-01');
   assert.equal(tierName(2499),'에메랄드 1');
