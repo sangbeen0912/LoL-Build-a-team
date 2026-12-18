@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {demoState,points,buildTeams,LANES} from '../src/domain.js';
 import {currentRating,computeLeague,dayKey,draftOptions,standings,rated,earnedTitles,tierName} from '../src/league.js';
-import {leaguePage,plot,dateList} from '../src/league-view.js';
+import {teamTiers,leaguePage,plot,dateList} from '../src/league-view.js';
 
 const players=demoState().players.slice(0,10);
 const order=[0,5,1,6,2,7,3,8,4,9].map(i=>players[i].id);
@@ -36,6 +36,19 @@ test('prior named seasons keep boundaries and are distinguishable from initial s
   const {periods}=computeLeague([first,game(2)],[{at:2,name:'시즌 1',carry:0}]);
   assert.notEqual(periods[0].name,periods[1].name);
   assert.deepEqual(periods.map(p=>p.records.length),[1,1]);
+});
+test('team tiers show the assigned lane separately from the blended score',()=>{
+  const period=computeLeague([first]).periods[0];
+  const stat={...top.stat,adjusted:100};
+  const html=teamTiers(period,top.player.id,stat);
+  assert.match(html,/등록/);
+  assert.ok(html.includes('내전 '+tierName(period.rows.get(key).score)));
+  assert.doesNotMatch(html,/초기/);
+  const other=top.player.stats.find(s=>s.lane!==stat.lane);
+  assert.match(teamTiers(period,top.player.id,other),/초기/);
+  const next=computeLeague([first],events).periods;
+  assert.match(teamTiers(next[1],top.player.id,stat),/이월/);
+  assert.match(teamTiers(next[2],top.player.id,stat),/비시즌/);
 });
 test('KST dates and tier boundaries',()=>{
   assert.equal(dayKey(Date.UTC(2026,10,30,15)),'2026-12-01');

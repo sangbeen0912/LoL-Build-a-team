@@ -1,11 +1,17 @@
 import {championById} from './champions.js';
-import {LANES,laneName,points} from './domain.js';
-import {tierName,standings,turns,dayKey} from './league.js';
+import {LANES,laneName,points,tierLabel,tierKey} from './domain.js';
+import {currentRating,tierName,standings,turns,dayKey} from './league.js';
 
 const esc=v=>String(v).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const option=(v,label,current)=>`<option value="${esc(v)}" ${v===current?'selected':''}>${esc(label)}</option>`;
 const button=(a,label,id='')=>`<button type="button" class="btn compact ghost" data-action="${a}" data-id="${esc(id)}">${esc(label)}</button>`;
 const win=p=>`${p.wins}승 ${p.games-p.wins}패 · ${Math.round(p.wins*100/p.games)}%`;
+export function teamTiers(period,playerId,stat){
+  const rating=currentRating(period,playerId,stat);
+  const registered=tierLabel(stat);
+  const internal=period.off?'비시즌':rating.games?rating.tier:rating.carry?rating.tier+' (이월)':registered+' (초기)';
+  return `<span class="team-tiers"><span>등록 <span class="tier ${tierKey(stat.tier)}">${esc(registered)}</span></span><span class="team-internal">내전 ${esc(internal)}</span></span>`;
+}
 export function plot(r){
   const max=Math.max(100,...[...r.blue,...r.red].map(p=>points(p.stat)));
   const xy=(i,d)=>[160+Math.sin(i*2*Math.PI/5)*d,132-Math.cos(i*2*Math.PI/5)*d];
