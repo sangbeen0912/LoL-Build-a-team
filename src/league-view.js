@@ -9,7 +9,7 @@ const win=p=>`${p.wins}승 ${p.games-p.wins}패 · ${Math.round(p.wins*100/p.gam
 export function teamTiers(period,playerId,stat){
   const rating=currentRating(period,playerId,stat);
   const registered=tierLabel(stat);
-  const internal=period.off?'비시즌':rating.games?rating.tier:rating.carry?rating.tier+' (이월)':registered+' (초기)';
+  const internal=period.off?'비시즌':period.adjustments?.has(playerId+'/'+stat.lane)?rating.tier:rating.games?rating.tier:rating.carry?rating.tier+' (이월)':registered+' (초기)';
   return `<span class="team-tiers"><span>등록 <span class="tier ${tierKey(stat.tier)}">${esc(registered)}</span></span><span class="team-internal">내전 ${esc(internal)}</span></span>`;
 }
 export function plot(r){
@@ -52,12 +52,12 @@ export function dateList(matches,card,closed=new Set(),opened=new Set(),today=da
 }
 function graph(r){
   const high=Math.max(...r.series),low=Math.min(...r.series),d=r.score-r.initial;
-  const coords=r.series.map((v,i)=>[10+i*300/r.games,78-(v-low)*64/Math.max(1,high-low)]);
+  const coords=r.series.map((v,i)=>[10+i*300/(r.series.length-1),78-(v-low)*64/Math.max(1,high-low)]);
   return `<div class="trend"><b>${laneName(r.lane)} · ${tierName(r.score)}　${r.score}점</b>
-  <p>${win(r)} · 최고 ${high}점</p>
+  <p>${win(r)} · 최고 ${high}점${r.correctionIndex?' · 보정 '+r.series[r.correctionIndex]+'점':''}</p>
   <svg viewBox="0 0 320 90" role="img" aria-label="${laneName(r.lane)} 점수 변화 ${r.series.join(', ')}">
   <polyline points="${coords.join(' ')}" fill="none" stroke="#79a6ff" stroke-width="2"/>
-  ${coords.map(([x,y],i)=>`<circle cx="${x}" cy="${y}" r="3" fill="#99bbff"><title>${i}경기 · ${r.series[i]}점</title></circle>`).join('')}</svg>
+  ${coords.map(([x,y],i)=>`<circle cx="${x}" cy="${y}" r="${i===r.correctionIndex?4:3}" fill="${i===r.correctionIndex?'#ffc365':'#99bbff'}"><title>${i===r.correctionIndex?'점수 보정':(i>r.correctionIndex?i-1:i)+'경기'} · ${r.series[i]}점</title></circle>`).join('')}</svg>
   시작 ${tierName(r.initial)} ${r.initial} → ${tierName(r.score)} ${r.score} (${d>0?'+':''}${d})</div>`;
 }
 function pairs(map,label){
@@ -107,9 +107,10 @@ function laneSummary(period,id,profile){
     const row=period.rows.get(id+'/'+l.id);
     const stat=profile?.stats?.find(s=>s.lane===l.id);
     const registered=stat?tierLabel(stat):'—';
+      const correction=period.adjustments?.get(id+'/'+l.id);
     return `<tr><td><button data-action="card-lane" data-value="${l.id}">${l.name}</button></td>
-      <td>${esc(registered)}</td>${row?`<td class="sky">${period.off?'비시즌':tierName(row.score)}</td>
-      <td>${row.wins}승 ${row.games-row.wins}패</td><td>${Math.round(1000*row.wins/row.games)/10}%</td>`:'<td class="muted" colspan="3">기록 없음</td>'}</tr>`;
+      <td>${esc(registered)}</td>${row||correction?`<td class="sky">${period.off?'비시즌':tierName(row?.score??correction)}</td>${row?`
+      <td>${row.wins}승 ${row.games-row.wins}패</td><td>${Math.round(1000*row.wins/row.games)/10}%</td>`:'<td colspan="2">기록 없음</td>'}`:'<td class="muted" colspan="3">기록 없음</td>'}</tr>`;
   }).join('')}</tbody></table>`;
 }
 

@@ -1,3 +1,4 @@
+import {releaseCorrections} from './rating-patch.js';
 import {tierName,standings,appliedWeight,ratingBand,currentRating,computeLeague,dayKey,rated,draftOptions} from './league.js';
 import {playerCard,seasonControls,leaguePage,dateList,plot,drafting} from './league-view.js';
 import {MAX_TEAM_PAIRS,readTeamPairs,pruneTeamPairs} from './team-conditions.js';
@@ -31,7 +32,8 @@ try{if(localStorage.getItem(TEAM_VIEW)==='brief')formationView='brief';}catch{}
 let rosterOpen=false;
 let directoryId='',archivedView=false,showRegistered=false,setting='general',statTab='league',homeSeason='',optionsOpen=false;
 let historyToday=dayKey(Date.now()),openedDates=new Set();
-function resetLeague(){directoryId='';homeSeason='';archivedView=false;setting='general';statTab='league';optionsOpen=false;openedDates.clear();view={};day='';closedDays.clear();weight='auto';historyPeriod='';picks=null;}
+let ratingCorrections=[],correctionVersion=0;
+function resetLeague(){correctionVersion++;ratingCorrections=[];directoryId='';homeSeason='';archivedView=false;setting='general';statTab='league';optionsOpen=false;openedDates.clear();view={};day='';closedDays.clear();weight='auto';historyPeriod='';picks=null;}
 function weighted(players){return rated(players,league.periods.at(-1),weight);}
 function filteredRecords(){return league.periods[historyPeriod]?.records||state.matches;}
 function pointChange(m,id){
@@ -86,7 +88,7 @@ function placementControls(){
 }
 function editArrangement(change){try{const old=results[resultIndex],next=change(old);(undoStacks[resultIndex]??=[]).push(clone(old));results[resultIndex]=next;selectedSwap=null;arrangementIssue='';arrangementMissingId=null;render();toast('배치를 변경하고 라인별 전력을 다시 계산했어요.');}catch(error){arrangementIssue=error.message;arrangementMissingId=error.playerId||null;render();toast(error.message);}}
 function render(){
-  league=computeLeague(state.matches,state.seasonEvents);
+  league=computeLeague(state.matches,state.seasonEvents,ratingCorrections);
   matchStats=buildMatchStats(state.matches,state.players);
   if(!navItems.some(n=>n[0]===route))route='home';
   const pending=claims.filter(c=>c.status==='pending').length;
@@ -180,7 +182,7 @@ function shorthand(label){
 }
 function laneRating(p,s,period=league.periods.at(-1)){
   const rating=currentRating(period,p.id,s);
-  return period.off||(!rating.games&&!rating.carry)?tierLabel(s):rating.tier;
+  return period.off||(!rating.games&&!rating.carry&&!period.adjustments.has(p.id+'/'+s.lane))?tierLabel(s):rating.tier;
 }
 function rosterTable(players,team){
   return `<table class="sheet directory"><thead><tr>${team?'<th></th>':''}<th>닉네임</th>${LANES.map(l=>`<th>${l.id==='support'?'서폿':l.name}</th>`).join('')}</tr></thead>
@@ -225,7 +227,7 @@ function laneTable(p,period=league.periods.at(-1),home=false){
       const s=p.stats.find(x=>x.lane===l.id),r=period.rows.get(p.id+'/'+l.id);
       const label=period.off?'비시즌':r?tierName(r.score):s?laneRating(p,s,period):'';
       return `<tr><td>${l.name}${s?.preferred?'<sup>★</sup>':''}</td><td>${home?(r?Math.round(100*r.wins/r.games)+'%':'—'):(s?tier(s):'—')}</td>
-        <td class="sky">${escape(label||'—')}${!r&&s&&!period.off?'<small> '+(period.base.get(p.id+'/'+l.id)?'이월':'초기')+'</small>':''}</td>
+        <td class="sky">${escape(label||'—')}${!r&&s&&!period.off?'<small> '+(period.adjustments.has(p.id+'/'+l.id)?'보정':period.base.get(p.id+'/'+l.id)?'이월':'초기')+'</small>':''}</td>
         <td>${r?.games||0}전</td></tr>`;
     }).join('')}</tbody></table>`;
 }
@@ -355,7 +357,25 @@ async function openGroup(id){
   try{const opened=await cloud.watchGroup(id);if(opened&&groupId===id&&cloud.user?.uid===user?.uid)localStorage.setItem(`teambuild-last-group-${user.uid}`,id);}catch(error){cloudError=error.message;render();throw error;}
 }
 async function onAuth(next){const previousUid=user?.uid;user=next;if(previousUid!==next?.uid){myGroups=[];defaultGroupId=null;if(previousUid)loadLocal();}if(authInProgress){render();return;}if(next){try{await loginWorkspace();}catch(error){onCloudError(error);}}else if(groupId){loadLocal();}render();}
-function onCloudData(kind,data){cloudError='';if(kind==='group'){group=data;if((state.seasonEvents?.length||0)!==(data?.seasonEvents?.length||0))invalidate();state.seasonEvents=data?.seasonEvents||[];state.name=data?.name||'내 모임';}else if(kind==='members')members=data;else if(kind==='claims')claims=data;else{state[kind]=data;if(kind==='matches'&&weight)invalidate();if(kind==='matches'&&matchEditor&&!data.some(m=>m.id===matchEditor.id&&!isDeletedMatch(m))){clearMatchEditor();modal.close();toast('이 경기 기록이 삭제되었거나 더 이상 없어요. 경기 목록을 확인해주세요.');}if(kind==='players'){selected=new Set([...selected].filter(id=>data.some(p=>p.id===id&&!p.archived)));invalidate();}}render();}
+async function refreshCorrections(){
+  const version=++correctionVersion;
+  let next=[];
+  try{
+    next=await releaseCorrections(group,state.players,state.matches);
+  }catch(error){
+    if(version===correctionVersion)toast('내전 점수 보정을 확인하지 못했어요.');
+  }
+  if(version!==correctionVersion||!groupId)return;
+  if(JSON.stringify(next)!==JSON.stringify(ratingCorrections)){
+    ratingCorrections=next;
+    invalidate();
+  }
+  render();
+}
+function onCloudData(kind,data){cloudError='';if(kind==='group'){group=data;if((state.seasonEvents?.length||0)!==(data?.seasonEvents?.length||0))invalidate();state.seasonEvents=data?.seasonEvents||[];state.name=data?.name||'내 모임';}else if(kind==='members')members=data;else if(kind==='claims')claims=data;else{state[kind]=data;if(kind==='matches'&&weight)invalidate();if(kind==='matches'&&matchEditor&&!data.some(m=>m.id===matchEditor.id&&!isDeletedMatch(m))){clearMatchEditor();modal.close();toast('이 경기 기록이 삭제되었거나 더 이상 없어요. 경기 목록을 확인해주세요.');}if(kind==='players'){selected=new Set([...selected].filter(id=>data.some(p=>p.id===id&&!p.archived)));invalidate();}}
+  if(groupId&&['group','players','matches'].includes(kind))void refreshCorrections();
+  else render();
+}
 function onCloudError(error){cloudError=error.code==='permission-denied'?'접근 권한을 확인할 수 없어요. 다시 로그인하거나 운영자에게 문의해주세요.':'클라우드와 연결하지 못했어요. 네트워크와 Firebase 설정을 확인해주세요.';console.error('Firebase',error.code||error.message);render();toast(cloudError);}
 function loadLocal(){expandedMatches.clear();resetLeague();placementExpanded=false;locks={};teamLocks={};different=[['','']];same=[['','']];if(matchEditor||pendingMatchDeletion){clearMatchEditor();pendingMatchDeletion=null;modal.close();}statPerson='all';statSearch='';cloud.stop();groupId=null;group=null;members=[];claims=[];cloudError='';try{state=JSON.parse(localStorage.getItem(STORE))||demoState();}catch{state=demoState();}state.players.forEach(p=>p.archived??=false);selected=new Set(state.selected||[]);invalidate();render();}
 function generate(keepTeams=false,draft=null){

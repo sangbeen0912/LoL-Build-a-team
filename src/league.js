@@ -27,6 +27,7 @@ export function ratingBand(games){
 export function appliedWeight(period,id,lane,setting='auto'){
   if(period.off)return 0;
   const key=id+'/'+lane,row=period.rows.get(key);
+  if(!row&&period.adjustments?.has(key))return setting==='auto'?ratingBand(1).weight:setting;
   if(!row&&!period.base.get(key))return 0;
   return setting==='auto'?ratingBand(row?.games||0).weight:setting;
 }
@@ -43,7 +44,8 @@ function recordPair(map,other,won){
   map.set(other.id,pair);
 }
 
-export function computeLeague(matches,events=[]){
+// Corrections are replayed between matches. They never create a game or edit its outcome.
+export function computeLeague(matches,events=[],corrections=[]){
   const periods=divisions(events),changes=new Map();
   const ordered=matches.filter(m=>!m.deleted).sort((a,b)=>a.createdAt-b.createdAt||a.id.localeCompare(b.id));
   let previous=new Map(),cursor=0;
@@ -51,15 +53,31 @@ export function computeLeague(matches,events=[]){
     const rows=new Map(),records=[],base=new Map();
     for(const [id,r] of previous)base.set(id,r.offset*period.carry/100);
     if(!period.off)previous=new Map();
+    const pending=corrections.filter(c=>!period.off&&c.at>=period.start&&c.at<(period.end??Infinity))
+      .sort((a,b)=>a.at-b.at);
+    const adjustments=new Map();
+    function applyThrough(time){
+      while(pending.length&&pending[0].at<=time){
+        const c=pending.shift(),key=c.id+'/'+c.lane,row=rows.get(key);
+        adjustments.set(key,c.score);
+        if(row){
+          row.score=c.score;
+          row.offset=c.score-row.raw;
+          row.correctionIndex=row.series.length;
+          row.series.push(c.score);
+        }
+      }
+    }
     while(cursor<ordered.length && ordered[cursor].createdAt<(period.end??Infinity)){
       const m=ordered[cursor++];
+      applyThrough(m.createdAt);
       records.push(m);
       if(!['blue','red'].includes(m.result))continue;
       const sides=['blue','red'].map(color=>m[color].map((p,i)=>{
         const lane=LANES[i].id,id=p.player.id,key=id+'/'+lane;
         if(!rows.has(key)){
           const raw=points({...p.stat,adjusted:undefined});
-          const initial=raw+Math.round(base.get(key)||0);
+          const initial=adjustments.get(key)??(raw+Math.round(base.get(key)||0));
           rows.set(key,{id,lane,name:p.player.name,initial,raw,score:initial,wins:0,games:0,series:[initial],duos:new Map(duoLanes[lane].map(role=>[role,new Map()])),foes:new Map(),picks:new Map()});
         }
         const row=rows.get(key);
@@ -87,7 +105,8 @@ export function computeLeague(matches,events=[]){
       }));
       if(!period.off)changes.set(m.id,delta);
     }
-    Object.assign(period,{rows,records,base});
+    applyThrough(Infinity);
+    Object.assign(period,{rows,records,base,adjustments});
   }
   return {periods,changes};
 }
@@ -95,7 +114,7 @@ export function currentRating(period,playerId,stat){
   const key=playerId+'/'+stat.lane,row=period.rows.get(key);
   const raw=points({...stat,adjusted:undefined});
   const carry=Math.round(period.base.get(key)||0);
-  const score=period.off?raw:row?.score??raw+carry;
+  const score=period.off?raw:row?.score??period.adjustments?.get(key)??raw+carry;
   return {score,tier:tierName(score),games:row?.games||0,carry};
 }
 export function rated(players,period,setting='auto'){
