@@ -15,6 +15,22 @@ export function tierName(n){
   const i=Math.max(0,Math.min(27,Math.floor(n/100)-1));
   return TIERS[Math.floor(i/4)]+' '+(4-i%4);
 }
+// Results use the game's ordinal. Team building uses completed games only.
+export function ratingBand(games){
+  if(games===0)return {weight:0,base:50};
+  if(games<=5)return {weight:40,base:50};
+  if(games<=10)return {weight:60,base:40};
+  if(games<=20)return {weight:80,base:30};
+  return {weight:90,base:25};
+}
+
+export function appliedWeight(period,id,lane,setting='auto'){
+  if(period.off)return 0;
+  const key=id+'/'+lane,row=period.rows.get(key);
+  if(!row&&!period.base.get(key))return 0;
+  return setting==='auto'?ratingBand(row?.games||0).weight:setting;
+}
+
 export function computeLeague(matches,events=[]){
   const periods=divisions(events),changes=new Map();
   const ordered=matches.filter(m=>!m.deleted).sort((a,b)=>a.createdAt-b.createdAt||a.id.localeCompare(b.id));
@@ -38,9 +54,10 @@ export function computeLeague(matches,events=[]){
       }));
       const totals=sides.map(team=>team.reduce((s,r)=>s+r.score,0));
       const winner=m.result==='blue'?0:1;
-      const gain=period.off?0:25+Math.round(10*Math.tanh((totals[1-winner]-totals[winner])/1000));
+      const difficulty=Math.round(10*Math.tanh((totals[1-winner]-totals[winner])/1000));
       const delta=new Map();
       sides.forEach((team,i)=>team.forEach(r=>{
+        const gain=period.off?0:ratingBand(r.games+1).base+difficulty;
         const won=i===winner,d=won?gain:-gain;
         r.games++;r.wins+=Number(won);r.score+=d;r.offset=r.score-r.raw;
         r.series.push(r.score);r.name=m[['blue','red'][i]].find(p=>p.player.id===r.id).player.name;
@@ -68,11 +85,11 @@ export function currentRating(period,playerId,stat){
   const score=period.off?raw:row?.score??raw+carry;
   return {score,tier:tierName(score),games:row?.games||0,carry};
 }
-export function rated(players,period,weight){
+export function rated(players,period,setting='auto'){
   return players.map(p=>({...p,stats:p.stats.map(s=>{
     const {adjusted,...raw}=s;
-    const key=p.id+'/'+s.lane,row=period.rows.get(key);
-    if(!weight||period.off||(!row&&!period.base.has(key)))return raw;
+    const weight=appliedWeight(period,p.id,s.lane,setting);
+    if(!weight)return raw;
     const rating=currentRating(period,p.id,raw).score;
     return {...raw,adjusted:Math.round((points(raw)*(100-weight)+rating*weight)*2/100)/2};
   })}));

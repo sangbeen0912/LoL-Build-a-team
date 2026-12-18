@@ -59,6 +59,9 @@
   .assignment-info .team-tiers{font-size:10px;line-height:1.25;gap:1px 6px}
   .assignment-info .formation-score{font-size:10px}
 }
+.rating-guide table{width:100%;border-collapse:collapse;text-align:center;font-size:12px;font-variant-numeric:tabular-nums}
+.rating-guide :is(th,td){padding:6px 2px;border-bottom:1px solid var(--border)}
+.rating-guide td:nth-child(2){color:var(--lime)}
 /* Season and draft panels */
 .league{margin:16px 0;line-height:1.55;overflow-wrap:anywhere;font-size:14px}
 .league p{margin:7px 0;color:#b7bfcc;font-size:13px}

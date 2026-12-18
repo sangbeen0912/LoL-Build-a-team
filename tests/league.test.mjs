@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {demoState,points,buildTeams,LANES} from '../src/domain.js';
-import {currentRating,computeLeague,dayKey,draftOptions,standings,rated,earnedTitles,tierName} from '../src/league.js';
+import {ratingBand,appliedWeight,currentRating,computeLeague,dayKey,draftOptions,standings,rated,earnedTitles,tierName} from '../src/league.js';
 import {teamTiers,leaguePage,plot,dateList} from '../src/league-view.js';
 
 const players=demoState().players.slice(0,10);
@@ -9,6 +9,53 @@ const order=[0,5,1,6,2,7,3,8,4,9].map(i=>players[i].id);
 const game=(at,result='blue')=>({id:String(at),createdAt:at,result,...buildTeams(players).results[0]});
 const first=game(1),top=first.blue[0],key=top.player.id+'/top';
 const events=[{at:2,name:'A',carry:100},{at:4,name:'',carry:0},{at:6,name:'B',carry:50}];
+const replay=Array.from({length:22},(_,i)=>({...first,id:String(i+1),createdAt:i+1}));
+test('automatic weights use completed lane games and changes use the game ordinal',()=>{
+  for(const [games,weight,base] of [[0,0,50],[1,40,50],[5,40,50],[6,60,40],[10,60,40],[11,80,30],[20,80,30],[21,90,25],[22,90,25]]){
+    assert.deepEqual(ratingBand(games),{weight,base});
+    const data=computeLeague(replay.slice(0,games).reverse()),period=data.periods[0];
+    assert.equal(appliedWeight(period,top.player.id,'top'),weight);
+    const [p]=rated([top.player],period);
+    for(const s of p.stats){
+      const raw=points(top.player.stats.find(v=>v.lane===s.lane));
+      const offset=period.rows.get(p.id+'/'+s.lane)?.offset||0;
+      assert.equal(points(s),raw+Math.round(offset*weight/50)/2);
+      if(s.lane!=='top')assert.equal(appliedWeight(period,p.id,s.lane),0);
+    }
+    if(!games)continue;
+    const total=side=>first[side].reduce((sum,e)=>sum+period.rows.get(e.player.id+'/'+e.lane).series.at(-2),0);
+    const difficulty=Math.round(10*Math.tanh((total('red')-total('blue'))/1000));
+    const changes=data.changes.get(String(games));
+    assert.equal(changes.get(top.player.id),base+difficulty);
+    assert.equal(changes.get(first.red[0].player.id),-base-difficulty);
+  }
+});
+test('a new teammate has a different base change in the same match',()=>{
+  const last=structuredClone(replay[20]);
+  last.blue[1].player.id='new';
+  const data=computeLeague([...replay.slice(0,20),last]);
+  const delta=data.changes.get(last.id);
+  assert.equal(delta.get('new')-delta.get(top.player.id),25);
+  assert.equal(appliedWeight(data.periods[0],'new','jungle'),40);
+});
+test('deleting, cancelling and restoring a result moves later matches between bands',()=>{
+  const games=structuredClone(replay.slice(0,6));
+  const full=computeLeague(games);
+  for(const change of [{deleted:true},{result:null}]){
+    const reduced=computeLeague([{...games[0],...change},...games.slice(1)]);
+    assert.deepEqual(reduced.changes,computeLeague(games.slice(1)).changes);
+    assert.equal(appliedWeight(reduced.periods[0],top.player.id,'top'),40);
+  }
+  assert.equal(appliedWeight(full.periods[0],top.player.id,'top'),60);
+  assert.deepEqual(computeLeague([{...games[0],deleted:false},...games.slice(1)]).changes,full.changes);
+});
+test('season reset uses registered tier until first result and manual settings stay available',()=>{
+  const {periods}=computeLeague([first],events);
+  assert.equal(appliedWeight(periods[1],top.player.id,'top'),0);
+  assert.equal(appliedWeight(periods[1],top.player.id,'top',80),80);
+  assert.equal(appliedWeight(periods[2],top.player.id,'top',100),0);
+  assert.equal(points(rated([top.player],periods[1])[0].stats.find(s=>s.lane==='top')),points(top.stat));
+});
 test('season one replays all completed matches once without overwriting registered tiers',()=>{
   const games=[game(4),game(3,null),{...game(2),deleted:true},first];
   const before=structuredClone(games);
@@ -63,7 +110,7 @@ test('result replay preserves snapshots and ignores pending games',()=>{
   assert.equal(periods[0].rows.size,10);
   const delta=[...changes.get('1').values()];
   assert.equal(delta.reduce((s,n)=>s+n,0),0);
-  assert.ok(delta.every(n=>Math.abs(n)>=15&&Math.abs(n)<=35));
+  assert.ok(delta.every(n=>Math.abs(n)>=40&&Math.abs(n)<=60));
   assert.ok(periods[0].rows.get(key).offset>0);
   assert.ok(computeLeague([game(1,'red')]).periods[0].rows.get(key).offset<0);
 });
