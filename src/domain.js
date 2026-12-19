@@ -16,6 +16,7 @@ export function points(stat) {
   return rank < 7 ? rank * 400 + (5 - Number(stat.division)) * 100 : 3000 + (rank - 7) * 300 + Number(stat.lp || 0) * .5;
 }
 export function validatePlayer(player) {
+  if(player.aliases!==undefined&&(!Array.isArray(player.aliases)||player.aliases.length>5||player.aliases.some(s=>typeof s!=='string'||!s.trim()||s.length>32)))return '인게임 닉네임을 확인해주세요.';
   const mostError=validateMost3(player.most3)||validateSignature(player.signature);if(mostError)return mostError;
   if (!player.name?.trim() || player.name.trim().length > 30) return '이름은 1~30자로 입력해주세요.';
   if (!Array.isArray(player.stats) || !player.stats.length || player.stats.length > 5) return '라인을 1개 이상 등록해주세요.';

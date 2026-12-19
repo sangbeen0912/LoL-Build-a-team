@@ -1,0 +1,210 @@
+import {champions} from './champions.js';
+import {LANES} from './domain.js';
+import {matchEntries} from './match-stats.js';
+import {fields,keys,mergeStats,prepareReport,reportRows,performance} from './analysis.js';
+
+
+const esc=value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const colors=['블루','레드'];
+const option=(value,label,selected)=>`<option value="${esc(value)}" ${selected===value?'selected':''}>${esc(label)}</option>`;
+const labels={board:'점수판',kda:'KDA',...fields,gold:'상세 골드'};
+const button=(id,label,style='ghost')=>`<button type="button" class="btn compact ${style}" data-scan="${id}">${label}</button>`;
+const championOptions=champions.map(c=>option(c.id,c.name)).join('');
+export function openAnalysis(modal,showModal,match,players,save){
+  let scan,suggestPlayers;
+  const load=async()=>{({scan,suggestPlayers}=await import('./capture-scan.js'))};
+  const entries=matchEntries(match),saved=reportRows(match);
+  let data={},rows=[],stream=null,video=null,timer=null,busy=false,reverse=false,closed=false,revision=0;
+  showModal('경기 결과 자동 분석',`<div class="scanner">
+    <p class="note">한국어 PC 클라이언트 · 점수판 전체를 먼저 보여주세요. 통계 탭에서 천천히 내리면 상세 수치도 읽어요. 이미지는 이 기기에서만 처리해요.</p>
+    <div class="scan-tools">${button('share','화면 공유 시작','primary')}${button('files','이미지 추가')}<input type="file" accept="image/png,image/jpeg,image/webp" multiple hidden><span class="note">Ctrl+V 붙여넣기 가능</span>${button('reset','다시 시작')}</div>
+    <div class="scan-progress" aria-live="polite"></div>
+    <p class="scan-message" role="status"></p>
+    <div class="scan-body"></div>
+    <div id="match-error" role="alert" class="inline-error"></div></div>`,
+    `<span class="note">활약도는 참고용이며 내전 점수에 반영되지 않아요.</span><div>${button('cancel','닫기')}${button('review','결과 검토','primary')}</div>`);
+  modal.classList.add('scan-dialog');
+  const q=s=>modal.querySelector(s),root=q('.scanner'),body=q('.scan-body'),file=q('input[type=file]');
+  const act=s=>q('[data-scan="'+s+'"]'),winner=()=>q('#scan-winner'),time=()=>q('#scan-time');
+  const alive=()=>!closed&&modal.open&&root.isConnected;
+  const message=text=>{if(alive())q('.scan-message').textContent=text};
+  function stop(){
+    clearTimeout(timer);
+    stream?.getTracks().forEach(track=>track.stop());stream=null;
+    if(video){video.srcObject=null;video=null}
+    if(alive())act('share').textContent='화면 공유 시작';
+  }
+  const controller=new AbortController(),opts={signal:controller.signal};
+  function cleanup(){
+    closed=true;stop();controller.abort();observer.disconnect();modal.classList.remove('scan-dialog');
+    data={};rows=[];body.replaceChildren();
+  }
+  const observer=new MutationObserver(()=>{if(!root.isConnected)cleanup()});
+  observer.observe(modal,{childList:true});
+  modal.addEventListener('close',cleanup,{once:true,signal:controller.signal});
+  function progress(){
+    body.inert=!!stream||busy;
+    act('files').disabled=!!stream||busy;
+    act('share').disabled=busy;
+    q('.scan-progress').innerHTML=['board','kda','damage','vision','gold','towers'].map(k=>`<span class="${data[k]?'done':''}">${data[k]?'✓ ':''}${labels[k]}</span>`).join('');
+    act('review').disabled=!rows.length||!!stream||busy;
+  }
+  function draw(result='',duration=''){
+    progress();act('review').textContent='결과 검토';
+    if(!rows.length){
+      body.innerHTML='<div class="scan-empty">점수판 1장으로 시작할 수 있어요.<br>상세 통계 이미지는 여러 장을 한꺼번에 추가해도 돼요.</div>';return;
+    }
+    body.innerHTML=`<div class="scan-tools"><label>승리 팀 <select id="scan-winner">${option('','선택',result)}${option('blue','블루',result)}${option('red','레드',result)}</select></label>
+      <label>경기 시간 <input id="scan-time" placeholder="분:초" maxlength="6" value="${esc(duration)}"></label>${button('swap','팀 전환')}<span class="note">닉네임 이미지와 참가자, 챔피언, 숫자를 확인해주세요. 좌우로 밀면 상세 수치가 보여요.</span></div>
+      <div class="scan-grid"><table><thead><tr><th>점수판</th><th>참가자 · 라인</th><th>챔피언</th>${keys.map(k=>`<th>${fields[k]}</th>`).join('')}</tr></thead>
+      <tbody>${rows.map((r,i)=>{
+        const side=Math.floor(i/5);
+        return `<tr class="${side?'red':'blue'}"><td><span>${colors[side]} ${i%5+1}</span></td>
+          <td><select aria-label="${i+1}번 참가자" data-field="id">${option('','멤버 선택',r.id)}${entries.slice(side*5,side*5+5).map(({player},j)=>option(player.id,player.name+' · '+LANES[j].name,r.id)).join('')}</select></td>
+          <td><select aria-label="${i+1}번 챔피언" data-field="champ">${option('','선택')}${championOptions}</select></td>
+          ${keys.map((k,j)=>`<td><input type="number" min="0" max="${j<3?999:999999}" data-field="${k}" aria-label="${i+1}번 ${fields[k]}" value="${r[k]??''}" placeholder="${j<5?'필수':'—'}"></td>`).join('')}</tr>`;
+      }).join('')}</tbody></table></div><div class="scan-preview"></div>`;
+    body.querySelectorAll('tbody tr').forEach((tr,i)=>{
+      const r=rows[i];
+      if(r.crop)tr.cells[0].append(r.crop);
+      tr.querySelector('[data-field=champ]').value=r.champ||'';
+    });
+  }
+  function collect(){
+    body.querySelectorAll('.scan-grid tbody tr').forEach((tr,i)=>{
+      tr.querySelectorAll('[data-field]').forEach(el=>rows[i][el.dataset.field]=el.value);
+    });
+  }
+  function refresh(){
+    if(!data.board){progress();message('상세 통계를 읽었어요. 같은 경기의 점수판 전체를 추가해주세요.');return}
+    collect();
+    const previous=winner()?.value,duration=time()?.value;
+    const draft=rows;
+    const merged=mergeStats(data);
+    const guesses=suggestPlayers(merged,entries.map(({player})=>players.find(p=>p.id===player.id)||player));
+    rows=merged.map((r,i)=>({...r,id:guesses[i]||''}));
+    if(reverse)rows=rows.slice(5).concat(rows.slice(0,5));
+    // Adding a detail image must not undo a manual match or overwrite corrected numbers.
+    rows.forEach((r,i)=>{
+      const old=draft[i];
+      if(!old?.crop)return;
+      for(const key of ['champ','id',...keys])if(old.edited?.has(key))r[key]=old[key];
+      r.edited=old.edited;
+    });
+    draw(previous??data.board.winner,duration??data.board.time);
+    message('인식 결과는 추정값이에요. 승리 팀과 멤버 연결을 확인한 뒤 검토해주세요.');
+  }
+  function accept(source){
+    const found=scan(source);
+    if(!Object.keys(found).length)return false;
+    for(const [key,value] of Object.entries(found)){
+      if(key==='board'&&data.board)continue;
+      if(!data[key]||value.filter(v=>v!=null).length>=data[key].filter(v=>v!=null).length)data[key]=value;
+    }
+    progress();return true;
+  }
+  async function files(list){
+    if(busy||stream||!list.length)return;
+    if(list.length>12)throw Error('한 번에 최대 12장까지 추가해주세요.');
+    busy=true;progress();
+    const version=revision;
+    let count=0;
+    try{
+      await load();
+      for(const f of list){
+        if(!/^image\/(png|jpeg|webp)$/.test(f.type)||f.size>16*1024*1024)continue;
+        message('이미지를 분석하고 있어요…');
+        const image=await createImageBitmap(f).catch(()=>null);
+        if(!image)continue;
+        try{if(!alive()||version!==revision)return;if(accept(image))count++}finally{image.close()}
+      }
+      if(count)refresh();
+      if(count<list.length)message(`${list.length}장 중 ${count}장을 읽었어요. 인식되지 않은 화면은 원본 크기의 PNG로 다시 시도해주세요.`);
+    }finally{busy=false;if(alive())progress()}
+  }
+  async function share(){
+    if(stream){stop();refresh();return}
+    if(!navigator.mediaDevices?.getDisplayMedia)throw Error('이 브라우저는 화면 공유를 지원하지 않아요. 이미지를 추가해주세요.');
+    const v=++revision;
+    const capture=await navigator.mediaDevices.getDisplayMedia({video:{displaySurface:'window'},audio:false});
+    if(!alive()||v!==revision||stream){capture.getTracks().forEach(t=>t.stop());return}
+    stream=capture;
+    video=document.createElement('video');video.muted=true;
+    video.srcObject=stream;act('share').textContent='공유 종료 후 검토';progress();
+    const finish=()=>{
+      if(!alive()||capture!==stream)return;
+      stop();refresh();
+      if(!data.board)message('점수판 전체가 필요해요. 원본 이미지를 추가하거나 다시 공유해주세요.');
+    };
+    capture.getVideoTracks()[0].addEventListener('ended',finish,{once:true});
+    try{await Promise.all([load(),video.play()])}catch{finish();return}
+    const until=Date.now()+120000;
+    function frame(){
+      if(!alive()||stream!==capture)return;
+      try{
+        if(video.readyState>=2)accept(video);
+        if(Date.now()>until||['board','kda','damage','vision','gold','towers'].every(k=>data[k]))return finish();
+        message(data.board?'점수판 인식 완료 · 통계 탭을 열고 각 구간에서 1초씩 멈춰주세요.':'공유 중 · 점수판 전체를 보여주세요. 최대 2분 후 자동 종료돼요.');
+        timer=setTimeout(frame,700);
+      }catch{finish();message('화면을 읽을 수 없어 공유를 종료했어요. 이미지를 추가해주세요.')}
+    }
+    frame();
+  }
+  function resetPreview(){
+    if(!alive())return;
+    act('review').textContent='결과 검토';q('#match-error').textContent='';
+    if(q('.scan-preview'))q('.scan-preview').innerHTML='';
+  }
+  async function run(fn){
+    if(!alive())return;
+    q('#match-error').textContent='';
+    try{await fn()}catch(e){if(alive())q('#match-error').textContent=e.name==='NotAllowedError'?'화면 공유가 취소되었거나 허용되지 않았어요.':e.message}
+  }
+  root.addEventListener('input',e=>{
+    const field=e.target.dataset.field;
+    if(field){
+      const row=rows[e.target.closest('tr').sectionRowIndex];
+      (row.edited??=new Set()).add(field);
+    }
+    resetPreview();
+  },opts);
+  file.addEventListener('change',()=>{const list=[...file.files];file.value='';run(()=>files(list))},opts);
+  document.addEventListener('paste',e=>{if(alive()&&e.clipboardData?.files.length){e.preventDefault();run(()=>files([...e.clipboardData.files]))}},opts);
+  window.addEventListener('pagehide',stop,opts);
+  modal.addEventListener('click',e=>{
+    const action=e.target.closest('[data-scan]')?.dataset.scan;
+    if(!action||busy)return;
+    if(stream&&!['share','cancel','reset'].includes(action))return;
+    run(async()=>{
+      if(action==='cancel')return modal.close();
+      if(action==='reset'){revision++;stop();data={};rows=[];reverse=false;draw();message('');return}
+      if(action==='files'){if(stream)throw Error('먼저 화면 공유를 종료해주세요.');return file.click()}
+      if(action==='share')return share();
+      collect();
+      if(action==='swap'){
+        reverse=!reverse;rows=rows.slice(5).concat(rows.slice(0,5));
+        draw(({blue:'red',red:'blue'})[winner().value],time().value);return;
+      }
+      if(action!=='review'||stream)return;
+      const patch=prepareReport(match,rows,winner().value,time().value.trim());
+      if(!q('.scan-preview').children.length){
+        q('.scan-preview').innerHTML=summary({...match,...patch},true);
+        act('review').textContent='확인 후 저장';q('.scan-preview').scrollIntoView({block:'nearest'});return;
+      }
+      if(!confirm('승패와 챔피언, 수치를 이 내용으로 저장할까요? 기존 경기 결과가 있으면 교체돼요.'))return;
+      busy=true;progress();
+      try{await save(patch);if(alive())modal.close()}finally{busy=false;if(alive())progress()}
+    });
+  },opts);
+  rows=saved;draw(match.result,saved[0]?.time);
+  if(saved.length)message('저장된 분석이에요. 새 점수판을 추가하면 초안이 교체돼요.');
+}
+
+export function summary(match,open=false){
+  const rows=reportRows(match);if(!rows.length)return '';
+  const stats=performance(rows),best=Math.max(...stats.map(s=>s.score)),entries=matchEntries(match);
+  return `<details class="scan-summary" ${open?'open':''}><summary>개인 활약도 · ${esc(rows[0].time)} ${match.result?(match.result==='blue'?'블루 승리':'레드 승리'):''}</summary>
+    <p class="note">맞라인 비교 · 50점은 동률이에요. KDA, 딜량, 골드, CS, 킬 관여율, 시야, 포탑을 라인별로 가중하고 누락된 항목은 제외해요. 내전 티어에는 반영하지 않아요.</p>
+    <div class="scan-grid"><table><thead><tr><th>멤버</th><th>활약도</th><th>킬 관여</th>${keys.map(k=>`<th>${fields[k]}</th>`).join('')}</tr></thead><tbody>
+    ${rows.map((r,i)=>`<tr class="${i<5?'blue':'red'}"><td>${esc(entries[i].player.name)}</td><td>${stats[i].score===best&&best>50?'★ MVP ':''}${stats[i].score}점</td><td>${stats[i].kp}%</td>${keys.map(k=>`<td>${r[k]?.toLocaleString()??'—'}</td>`).join('')}</tr>`).join('')}</tbody></table></div></details>`;
+}

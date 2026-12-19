@@ -145,6 +145,19 @@ export class CloudStore {
       tx.set(activityRef,{text:result?'경기 결과 기록':'경기 결과 취소',actorUid:uid,createdAt:Date.now()});
     });
   }
+  async saveAnalysis(id,base,patch){
+    const groupId=this.groupId,uid=this.user.uid,ref=this.ref('groups',groupId,'matches',id);
+    const activity=this.ref('groups',groupId,'activity',crypto.randomUUID());
+    await this.f.runTransaction(this.db,async tx=>{
+      const current=requireActiveMatch((await tx.get(ref)).data());
+      if(current.result!==base.result||current.analysis!==base.analysis||
+        JSON.stringify(current.championPicks)!==JSON.stringify(base.championPicks))throw Error('경기 기록이 변경됐어요. 다시 열어 확인해주세요.');
+      const error=validateChampionPicks(current,patch.championPicks);
+      if(error)throw Error(error);
+      tx.update(ref,{...patch,updatedBy:uid});
+      tx.set(activity,{text:'경기 결과 분석 저장',actorUid:uid,createdAt:Date.now()});
+    });
+  }
   async saveMatchChampions(id,draft,base={}) {
     const groupId=this.groupId,uid=this.user.uid,ref=this.ref('groups',groupId,'matches',id),activityRef=this.ref('groups',groupId,'activity',crypto.randomUUID());
     await this.f.runTransaction(this.db,async tx=>{
