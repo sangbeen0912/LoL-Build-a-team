@@ -8,7 +8,7 @@ export function requireDeletedMatch(match) {
   return match;
 }
 
-export function createRematchDraft(match, roster, mode='balance') {
+export function createRematchDraft(match, roster, mode='balance',synergy) {
   requireActiveMatch(match);
   if(!['blue','red'].every(c=>Array.isArray(match[c])&&match[c].length===5))throw new Error('기존 경기 참가자 정보를 확인해주세요.');
   const snapshots=[...match.blue,...match.red];
@@ -24,12 +24,12 @@ export function createRematchDraft(match, roster, mode='balance') {
     return {player:clone(player),stat:clone(stat),lane,index:roster.findIndex(p=>p.id===player.id)};
   });
   if(issues.length)throw new Error(issues.join(' · '));
-  draft.metrics=summarize(draft.blue,draft.red,mode);
+  draft.metrics=summarize(draft.blue,draft.red,mode,synergy);
   return draft;
 }
 
-export function createPendingMatch(draft,{id,createdAt,mode='balance'}) {
+export function createPendingMatch(draft,{id,createdAt,mode='balance',synergy}) {
   // Deliberately copy only participants. A rematch never inherits results or picks.
   const blue=clone(draft.blue),red=clone(draft.red);
-  return {id,blue,red,metrics:summarize(blue,red,mode),createdAt,result:null,championPicks:{},mode};
+  return {id,blue,red,metrics:{...summarize(blue,red,mode,synergy),ratingVersion:2},createdAt,result:null,championPicks:{},mode};
 }

@@ -1,5 +1,7 @@
 import {points,TIERS,LANES,buildTeams} from './domain.js';
 
+import {chance,trend,laneAdjustment,trackDuos} from './rating-model.js';
+
 export const dayKey=t=>new Date(t+32400000).toISOString().slice(0,10);
 export function divisions(events=[]){
   const periods=[{name:'시즌 1',start:0,carry:0}];
@@ -27,9 +29,10 @@ export function ratingBand(games){
 export function appliedWeight(period,id,lane,setting='auto'){
   if(period.off)return 0;
   const key=id+'/'+lane,row=period.rows.get(key);
-  if(!row&&period.adjustments?.has(key))return setting==='auto'?ratingBand(1).weight:setting;
-  if(!row&&!period.base.get(key))return 0;
-  return setting==='auto'?ratingBand(row?.games||0).weight:setting;
+  const inherited=period.trust?.get(key)||0;
+  const explicit=period.adjustments?.has(key)||period.seeds?.get(key)?.manual;
+  if(!row&&!inherited&&!period.base.get(key)&&!explicit)return 0;
+  return setting==='auto'?ratingBand((row?.games||0)+inherited||(explicit?1:0)).weight:setting;
 }
 
 const duoLanes={
@@ -46,13 +49,28 @@ function recordPair(map,other,won){
 
 // Corrections are replayed between matches. They never create a game or edit its outcome.
 export function computeLeague(matches,events=[],corrections=[]){
-  const periods=divisions(events),changes=new Map();
+  const periods=divisions(events),changes=new Map(),details=new Map();
   const ordered=matches.filter(m=>!m.deleted).sort((a,b)=>a.createdAt-b.createdAt||a.id.localeCompare(b.id));
-  let previous=new Map(),cursor=0;
+  let previous=new Map(),legacyRows=new Map(),cursor=0;
   for(const period of periods){
     const rows=new Map(),records=[],base=new Map();
-    for(const [id,r] of previous)base.set(id,r.offset*period.carry/100);
-    if(!period.off)previous=new Map();
+    const trust=new Map(),seeds=new Map(),synergy=[];
+    // Old snapshots carried only offsets for lanes with a completed result.
+    const legacyBase=new Map();
+    for(const [key,r] of legacyRows)legacyBase.set(key,Math.round(r.offset*period.carry/100));
+    if(!period.off)legacyRows=rows;
+    const next=new Map();
+    if(!period.off)for(const [key,r] of previous){
+      const count=Math.floor(r.confidence/2);
+      if(count)trust.set(key,count);
+      if(period.carry&&r.score!=null){
+        const fraction=(r.fraction??1)*period.carry/100;
+        seeds.set(key,{score:r.score,fraction,manual:r.manual});
+        if(r.raw!=null)base.set(key,(r.score-r.raw)*fraction);
+        next.set(key,{...r,confidence:count,fraction});
+      }else if(count)next.set(key,{confidence:count});
+    }
+    if(!period.off)previous=next;
     const pending=corrections.filter(c=>!period.off&&c.at>=period.start&&c.at<(period.end??Infinity))
       .sort((a,b)=>a.at-b.at);
     const adjustments=new Map();
@@ -60,9 +78,12 @@ export function computeLeague(matches,events=[],corrections=[]){
       while(pending.length&&pending[0].at<=time){
         const c=pending.shift(),key=c.id+'/'+c.lane,row=rows.get(key);
         adjustments.set(key,c.score);
+        if(!row)previous.set(key,{confidence:trust.get(key)||0,score:c.score,manual:true});
         if(row){
+          row.samples=[];
           row.score=c.score;
           row.offset=c.score-row.raw;
+          previous.set(key,{score:row.score,raw:row.raw,confidence:row.games+row.inherited,manual:true});
           row.correctionIndex=row.series.length;
           row.series.push(c.score);
         }
@@ -77,8 +98,8 @@ export function computeLeague(matches,events=[],corrections=[]){
         const lane=LANES[i].id,id=p.player.id,key=id+'/'+lane;
         if(!rows.has(key)){
           const raw=points({...p.stat,adjusted:undefined});
-          const initial=adjustments.get(key)??(raw+Math.round(base.get(key)||0));
-          rows.set(key,{id,lane,name:p.player.name,initial,raw,score:initial,wins:0,games:0,series:[initial],duos:new Map(duoLanes[lane].map(role=>[role,new Map()])),foes:new Map(),picks:new Map()});
+          const initial=adjustments.get(key)??(m.metrics?.ratingVersion===2?seedScore(seeds.get(key),raw):raw+(legacyBase.get(key)||0));
+          rows.set(key,{id,lane,name:p.player.name,initial,raw,score:initial,wins:0,games:0,samples:[],inherited:trust.get(key)||0,series:[initial],duos:new Map(duoLanes[lane].map(role=>[role,new Map()])),foes:new Map(),picks:new Map()});
         }
         const row=rows.get(key);
         row.name=p.player.name;
@@ -87,10 +108,24 @@ export function computeLeague(matches,events=[],corrections=[]){
       const totals=sides.map(team=>team.reduce((s,r)=>s+r.score,0));
       const winner=m.result==='blue'?0:1;
       const difficulty=Math.round(10*Math.tanh((totals[1-winner]-totals[winner])/1000));
-      const delta=new Map();
+      const delta=new Map(),breakdown=new Map();
+      const enhanced=m.metrics?.ratingVersion===2;
+      // Freeze both sides before updating either team.
+      const scores=sides.map(team=>team.map(r=>r.score));
+      if(!period.off)sides.forEach((team,i)=>trackDuos(synergy,team,Number(i===winner)-chance(totals[i]-totals[1-i])));
       sides.forEach((team,i)=>team.forEach((r,position)=>{
-        const gain=period.off?0:ratingBand(r.games+1).base+difficulty;
-        const won=i===winner,d=won?gain:-gain;
+        const won=i===winner,sign=won?1:-1;
+        const opponent=scores[1-i][position],gap=opponent-r.score;
+        const ordinal=r.games+1+(enhanced?r.inherited:0);
+        const base=sign*ratingBand(ordinal).base,teamDelta=sign*difficulty;
+        const lane=enhanced?laneAdjustment(gap):0;
+        const bias=enhanced?trend(r.samples):0;
+        const form=sign*bias>0?bias:0;
+        const d=period.off?0:base+teamDelta+lane+form;
+        breakdown.set(r.id,{before:r.score,after:r.score+d,base,teamDelta,lane,form,ordinal,opponent,enhanced});
+        const expected=chance((totals[i]-totals[1-i])*.7-gap*.6);
+        r.samples.push(Number(won)-expected);
+        if(r.samples.length>10)r.samples.shift();
         r.games++;r.wins+=Number(won);r.score+=d;r.offset=r.score-r.raw;
         r.series.push(r.score);
         delta.set(r.id,d);
@@ -101,19 +136,22 @@ export function computeLeague(matches,events=[],corrections=[]){
         for(const [role,partners] of r.duos){
           recordPair(partners,team.find(other=>other.lane===role),won);
         }
-        if(!period.off)previous.set(r.id+'/'+r.lane,r);
+        if(!period.off)previous.set(r.id+'/'+r.lane,{confidence:r.games+r.inherited,score:r.score,raw:r.raw});
       }));
-      if(!period.off)changes.set(m.id,delta);
+      if(!period.off){changes.set(m.id,delta);details.set(m.id,breakdown)}
     }
     applyThrough(Infinity);
-    Object.assign(period,{rows,records,base,adjustments});
+    Object.assign(period,{rows,records,base,adjustments,trust,seeds,synergy});
   }
-  return {periods,changes};
+  return {periods,changes,details};
+}
+function seedScore(seed,raw){
+  return !seed?raw:seed.fraction===1?seed.score:raw+Math.round((seed.score-raw)*seed.fraction);
 }
 export function currentRating(period,playerId,stat){
   const key=playerId+'/'+stat.lane,row=period.rows.get(key);
   const raw=points({...stat,adjusted:undefined});
-  const carry=Math.round(period.base.get(key)||0);
+  const carry=period.seeds?seedScore(period.seeds.get(key),raw)-raw:Math.round(period.base.get(key)||0);
   const score=period.off?raw:row?.score??period.adjustments?.get(key)??raw+carry;
   return {score,tier:tierName(score),games:row?.games||0,carry};
 }

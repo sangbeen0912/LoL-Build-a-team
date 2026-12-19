@@ -1,0 +1,18 @@
+.odds,.point-log,.form-chart{border:1px solid var(--border);border-radius:8px;padding:12px 16px;margin:12px 0;background:#181c23;font-size:13px;min-width:0}
+.odds>div,.form-chart>div,.duo-grid>div>div{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.odds>div strong{font-size:15px}
+.odds>svg{display:block;width:100%;height:6px;border-radius:4px;margin:9px 0}
+.odds summary,.point-log summary{cursor:pointer;color:#c7d3e6;font-weight:600}
+.odds p,.point-log p,.trust-note,.form-chart small,.duo-grid small{color:#aab6ca;font-size:12px;line-height:1.65}
+.duo-grid{display:grid;grid-template-columns:1fr 1fr;gap:24px}
+.duo-grid>div>div{padding:6px 0;border-top:1px solid var(--border);overflow-wrap:anywhere}
+.duo-grid>div:first-child{color:#94bdff}
+.duo-grid>div:last-child{color:#ff9eae}
+.duo-grid small{white-space:nowrap}
+.point-log>div{overflow:auto}
+.point-log table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;white-space:nowrap}
+.point-log td,.point-log th{padding:8px 10px;text-align:right;border-bottom:1px solid #333945}
+.point-log th:first-child{text-align:left;position:sticky;left:0;background:#181c23;max-width:180px;overflow:hidden;text-overflow:ellipsis}
+.point-log small{color:#9aa5ba;font-weight:400}
+.form-chart>svg{width:100%;height:115px;display:block}
+@media(max-width:640px){.odds,.point-log,.form-chart{padding:10px}.duo-grid{grid-template-columns:1fr;gap:8px}.point-log td,.point-log th{padding:7px 5px}.point-log th:first-child{max-width:102px}.odds>div strong{font-size:13px}.odds summary{font-size:12px}}

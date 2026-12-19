@@ -1,6 +1,7 @@
 import {championImage,championById} from './champions.js';
 import {LANES,laneName,points,tierLabel,tierKey} from './domain.js';
-import {currentRating,tierName,standings,turns,dayKey} from './league.js';
+import {chance,links,pairInfo,trend} from './rating-model.js';
+import {ratingBand,currentRating,tierName,standings,turns,dayKey} from './league.js';
 
 const esc=v=>String(v).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const option=(v,label,current)=>`<option value="${esc(v)}" ${v===current?'selected':''}>${esc(label)}</option>`;
@@ -87,6 +88,60 @@ function seasonPicks(p){
   const picks=[...p.picks].sort((a,b)=>b[1]-a[1]).slice(0,3);
   return picks.length?picks.map(([id,n])=>esc(championById.get(id)?.name||id)+' '+n+'전').join(' · '):'기록 없음';
 }
+
+const signed=n=>n>0?'+'+n:String(n||0);
+export function forecast(result,period,enabled=true){
+  const m=result.metrics,blue=Math.round(1000*chance(m.blueTotal-m.redTotal))/10;
+  const red=Math.round((100-blue)*10)/10;
+  return `<section class="odds" aria-label="예상 승률">
+    <div><strong class="sky">블루 ${blue}%</strong><span>예상 승률</span><strong class="rose">레드 ${red}%</strong></div>
+    <svg viewBox="0 0 100 1" preserveAspectRatio="none" aria-hidden="true"><rect width="100" height="1" fill="#e77687"/><rect width="${blue}" height="1" fill="#639dff"/></svg>
+    ${!enabled||period.off?'<small>등록 티어만 사용 중 · 듀오 보정 꺼짐</small>':`<details><summary>듀오 보정　블루 ${signed(m.blueBonus)}점 · 레드 ${signed(m.redBonus)}점</summary>
+    <p>이번 시즌 같은 라인 조합으로 5경기 이상 함께한 듀오의 예상 대비 승패를 팀 총점에 반영해요. 듀오당 최대 ±60점이에요. 예상 승률은 보정된 총점 차이로 추정한 참고값이에요.</p>
+    <div class="duo-grid">${['blue','red'].map(side=>`<div>${links.map(([a,b])=>{
+      const team=result[side],pair=pairInfo(period.synergy,team,a,b);
+      return `<div><span>${esc(team[a].player.name)} + ${esc(team[b].player.name)}</span><small>${pair?.games||0}전 · ${signed(pair?.bonus)}점</small></div>`;
+    }).join('')}</div>`).join('')}</div></details>`}</section>`;
+}
+
+export function scoreDetails(match,league){
+  const items=league.details.get(match.id);
+  if(!items)return '';
+  const modern=match.metrics?.ratingVersion===2;
+  return `<details class="point-log"><summary>점수 변동 상세 내역</summary>
+    <p>${modern?'기본 점수는 이월 신뢰도를 포함한 라인별 경기 수로 정해요. 폼은 이번 경기 전의 예상 대비 성적이에요.':'업데이트 전 확정된 경기라 기존 계산 방식을 유지해요.'} 개인 활약도는 점수에 반영되지 않아요.</p>
+    <div><table><thead><tr><th>멤버</th><th>기본</th><th>팀 전력</th><th>맞라인</th><th>폼</th><th>증감</th><th>내전 점수</th></tr></thead>
+    <tbody>${['blue','red'].flatMap(side=>match[side].map(({player},i)=>{
+      const x=items.get(player.id);if(!x)return '';
+      return `<tr><th class="${side==='blue'?'sky':'rose'}">${esc(player.name)} <small>${LANES[i].name}</small></th>
+        <td title="신뢰도 ${x.ordinal}전 기준">${signed(x.base)}</td><td>${signed(x.teamDelta)}</td>
+        <td title="맞상대 ${x.opponent}점">${modern?signed(x.lane):'—'}</td><td>${modern?signed(x.form):'—'}</td>
+        <td class="${x.after>x.before?'sky':'rose'}">${signed(x.after-x.before)}</td><td>${x.before} → ${x.after}</td></tr>`;
+    })).join('')}</tbody></table></div></details>`;
+}
+function formChart(recent){
+  let net=0;
+  const last=recent.slice(-10),wins=last.filter(Boolean).length;
+  const line=last.map((won,i)=>{
+    net+=won?1:-1;
+    return {x:15+(i+1)*290/last.length,y:50-net*4,won};
+  });
+  return `<section class="form-chart">
+    <div>최근 ${last.length}경기 폼 <b>${wins}승 ${last.length-wins}패 · ${Math.round(100*wins/last.length)}%</b></div>
+    <svg role="img" aria-label="과거부터 최근까지 누적 승패 차이 ${last.map(v=>v?'승':'패').join(' ')}" viewBox="0 0 320 100">
+      <path d="M15 50H305" stroke="#515765" stroke-dasharray="3 3"/>
+      <polyline points="15,50 ${line.map(p=>p.x+','+p.y).join(' ')}" stroke="#a4b5d0" fill="none" stroke-width="2"/>
+      ${line.map(p=>`<circle cx="${p.x}" cy="${p.y}" r="4" fill="${p.won?'#6caaff':'#fb879d'}"><title>${p.won?'승리':'패배'}</title></circle>`).join('')}
+    </svg>
+    <small>왼쪽부터 승리 +1 · 패배 −1　/　오른쪽이 최신 경기</small>
+  </section>`;
+}
+function trustText(row){
+  const bias=trend(row.samples),count=row.games+row.inherited;
+  const label=row.samples.length<5?'폼 분석 중':bias>0?'과소평가 추정 · 승리 시 +'+bias+'점':bias<0?'과대평가 추정 · 패배 시 '+bias+'점':'예상 범위';
+  return `<p class="trust-note">신뢰도 ${count}전 기준 (이월 ${row.inherited}전) · 자동 반영 ${ratingBand(count).weight}% · ${label}</p>`;
+}
+
 function recentForm(period,p,lane){
   const recent=[];
   for(const m of period.records){
@@ -94,12 +149,12 @@ function recentForm(period,p,lane){
     const side=['blue','red'].find(c=>m[c].some((entry,i)=>entry.player.id===p.id&&(!lane||LANES[i].id===lane)));
     if(side)recent.push(m.result===side);
   }
-  return recent.slice(-10).reverse().map(w=>`<span class="${w?'sky':'rose'}">${w?'승':'패'}</span>`).join(' ');
+  return formChart(recent)+'최근 경기 (최신순)　'+recent.slice(-10).reverse().map(w=>`<span class="${w?'sky':'rose'}">${w?'승':'패'}</span>`).join(' ');
 }
 export function seasonControls(league,admin,open=false){
   const current=league.periods.at(-1);
   const running=league.periods.length%2===0;
-  return `${admin?`<details ${open?'open':''}><summary>시즌 관리 · 현재 ${esc(current.name)}</summary>${league.periods.length===1?'<p>다음 시즌 시작과 동시에 시즌 1이 종료돼요.</p>':''}<div class="league-row">${running?button('season-end','현재 시즌 종료'):`<input id="season-name" maxlength="24" placeholder="새 시즌 이름" aria-label="새 시즌 이름"><select id="carry" aria-label="이전 시즌 보정분"><option value="0">보정 초기화</option><option value="50">보정 50% 유지</option><option value="100">보정 100% 유지</option></select>`+button('season-start','시즌 시작')}</div></details>`:''}`;
+  return `${admin?`<details ${open?'open':''}><summary>시즌 관리 · 현재 ${esc(current.name)}</summary>${league.periods.length===1?'<p>다음 시즌 시작과 동시에 시즌 1이 종료돼요.</p>':''}<p class="note">시즌 전적은 새로 시작하며 신뢰도는 라인별 경기 수의 50%를 이월해요. 점수 100% 유지 시 수동 보정까지 포함한 최종 내전 점수로 시작해요.</p><div class="league-row">${running?button('season-end','현재 시즌 종료'):`<input id="season-name" maxlength="24" placeholder="새 시즌 이름" aria-label="새 시즌 이름"><select id="carry" aria-label="이전 시즌 보정분"><option value="0">보정 초기화</option><option value="50">보정 50% 유지</option><option value="100">보정 100% 유지</option></select>`+button('season-start','시즌 시작')}</div></details>`:''}`;
 }
 function laneSummary(period,id,profile){
   return `<table class="sheet lane-summary"><thead><tr><th>라인</th><th>등록 티어</th><th>내전 티어</th><th>전적</th><th>승률</th></tr></thead>
@@ -107,7 +162,8 @@ function laneSummary(period,id,profile){
     const row=period.rows.get(id+'/'+l.id);
     const stat=profile?.stats?.find(s=>s.lane===l.id);
     const registered=stat?tierLabel(stat):'—';
-      const correction=period.adjustments?.get(id+'/'+l.id);
+    const key=id+'/'+l.id;
+    const correction=period.adjustments?.get(key)??(stat&&period.seeds?.has(key)?currentRating(period,id,stat).score:undefined);
     return `<tr><td><button data-action="card-lane" data-value="${l.id}">${l.name}</button></td>
       <td>${esc(registered)}</td>${row||correction?`<td class="sky">${period.off?'비시즌':tierName(row?.score??correction)}</td>${row?`
       <td>${row.wins}승 ${row.games-row.wins}패</td><td>${Math.round(1000*row.wins/row.games)/10}%</td>`:'<td colspan="2">기록 없음</td>'}`:'<td class="muted" colspan="3">기록 없음</td>'}</tr>`;
@@ -124,11 +180,11 @@ export function playerCard(period,person,lane,profile,relationships){
   const r=p.lanes[0];
   return `${header}
     <p>${p.games}전 ${win(p)}</p>
-    <p>최근 경기 (최신순)　${recentForm(period,p,lane)}</p>
+    <div class="recent-form">${recentForm(period,p,lane)}</div>
     <p>모스트 3　${seasonPicks(p)}</p>
     <p>칭호　${p.titles.map(esc).join(' · ')||'없음'}</p>
     ${!lane?laneSummary(period,p.id,profile):`<p>현재 등록 티어　${stat?esc(tierLabel(stat)):'미등록'}${period.off?'':'　내전 티어　'+tierName(r.score)}</p>
-      ${period.off?'':graph(r)}${championRows(period,p,lane)}`}
+      ${period.off?'':trustText(r)+graph(r)}${championRows(period,p,lane)}`}
     ${relationships||lane?relationshipsPanel(p,lane):''}`;
 }
 export function leaguePage(league,view,admin,relationships=false,roster=[]){

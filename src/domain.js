@@ -28,12 +28,15 @@ export function validatePlayer(player) {
   }
   return null;
 }
-export function summarize(blue, red, mode = 'balance') {
-  const blueTotal = blue.reduce((sum, p) => sum + points(p.stat), 0);
-  const redTotal = red.reduce((sum, p) => sum + points(p.stat), 0);
+import {teamBonus} from './rating-model.js';
+
+export function summarize(blue, red, mode = 'balance', synergy) {
+  const blueBonus=teamBonus(synergy,blue),redBonus=teamBonus(synergy,red);
+  const blueTotal = blueBonus + blue.reduce((sum, p) => sum + points(p.stat), 0);
+  const redTotal = redBonus + red.reduce((sum, p) => sum + points(p.stat), 0);
   const gaps = blue.map((p, i) => Math.abs(points(p.stat) - points(red[i].stat)));
   const preferencePenalty = [...blue,...red].filter(p => !p.stat.preferred).length;
-  return { blueTotal, redTotal, totalGap:Math.abs(blueTotal-redTotal), laneGap:gaps.reduce((a,b)=>a+b,0)/5, maxGap:Math.max(...gaps), preferenceCount:10-preferencePenalty,
+  return { blueTotal, redTotal, ...(synergy?.length?{blueBonus,redBonus}:{}), totalGap:Math.abs(blueTotal-redTotal), laneGap:gaps.reduce((a,b)=>a+b,0)/5, maxGap:Math.max(...gaps), preferenceCount:10-preferencePenalty,
     score:Math.abs(blueTotal-redTotal)*3 + gaps.reduce((a,b)=>a+b,0)*.45 + Math.max(...gaps)*.25 + preferencePenalty*(mode === 'preference' ? 600 : 50) };
 }
 // Compare draft recommendations lexicographically; historical metrics stay intact.
@@ -73,7 +76,7 @@ export function buildTeams(players, options = {}) {
         if (a >= 0 && b >= 0 && Boolean(blueMask & (1<<a)) !== Boolean(blueMask & (1<<b))) return;
       }
       visited++;
-      const metrics = summarize(blue, red, options.mode);
+      const metrics = summarize(blue, red, options.mode, options.synergy);
       if (best.length === 3 && compareTeamMetrics(metrics,best[2].metrics,options.mode) >= 0) return;
       const key = hasTeamLocks ? blueMask : Math.min(blueMask,redMask);
       const existing = best.findIndex(r=>r.key === key);
@@ -167,7 +170,7 @@ function checkedArrangement(result, options) {
     return {...entry,lane,stat};
   });
   const error=arrangementError(next,options);if(error)throw new Error(error);
-  next.metrics=summarize(next.blue,next.red,options.mode);
+  next.metrics=summarize(next.blue,next.red,options.mode,options.synergy);
   delete next.key; // Search-only partition key does not describe an edited draft.
   return next;
 }
