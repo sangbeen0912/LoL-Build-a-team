@@ -53,3 +53,16 @@ test('corrections without prior games count for balancing without creating a mat
   const reset=computeLeague([game],[{at:3,name:'new season',carry:0}],patch).periods[1];
   assert.equal(reset.adjustments.size,0);
 });
+
+test('season 1 adjustment uses a fixed roster snapshot and permits later promotion',()=>{
+  const stat={lane:'mid',tier:'마스터',lp:0};
+  const id=mid.player.id;
+  const corrections=[{id,lane:'mid',at:2,score:2800}];
+  const matches=Array.from({length:8},(_,i)=>({...game,id:String(i),createdAt:i+3}));
+  const [season]=computeLeague(matches,[],corrections).periods;
+  assert.equal(season.rows.get(id+'/mid').initial,2800);
+  assert.ok(currentRating(season,id,stat).score>=3000);
+  assert.equal(currentRating(season,'later-member',stat).score,3000);
+  assert.equal(currentRating(season,id,{...stat,lane:'jungle'}).score,3000);
+  assert.equal(stat.tier,'마스터');
+});
