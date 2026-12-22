@@ -176,7 +176,7 @@ export function playerCard(period,person,lane,profile,relationships){
   const p=standings(period,lane).find(item=>item.id===person.id);
   const tabs=[{id:'',name:'전체'},...LANES].map(l=>`<button data-action="card-lane" data-value="${l.id}" aria-pressed="${lane===l.id}">${l.name}</button>`).join('');
   const header=`<h2>${esc(person.name)} · 전적 카드 ${badge(period.badges?.get(person.id))}</h2>
-    <div class="card-lanes" role="group" aria-label="개인 전적 라인">${tabs}</div>`;
+    ${period.showcase?.(person.id)||''}<div class="card-lanes" role="group" aria-label="개인 전적 라인">${tabs}</div>`;
   if(!p)return `${header}<p class="empty-mini">${lane?laneName(lane)+' · ':''}기록 없음</p>`;
   const stat=profile?.stats?.find(s=>s.lane===lane);
   const r=p.lanes[0];

@@ -1,16 +1,17 @@
+import {growth,showcase} from './evolution-view.js';
 import {catalog,describe,ranks,trophies} from './titles.js';
 
 const esc=v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 export function badge(item){
   return item?`<span class="honor rank-${item.rank}" title="${esc(item.name)} · ${ranks[item.rank]}">✦ ${esc(item.name)}</span>`:'';
 }
-export function collection({person,books,earned,periods,equipped,filter,online}){
+export function collection({person,books,earned,periods,equipped,filter,online,pins=[]}){
   const id=person?.id;
   const held=new Set(books.find(b=>b.id===id)?.keys||[]);
   const live=earned.get(id);
   const all=new Set([...held,...(live?.keys||[])]);
   const selected=equipped.get(id);
-  const variants=[...all].filter(k=>!catalog.some(c=>c.key===k)).map(k=>describe(k,periods)).filter(Boolean);
+  const variants=[...all].filter(k=>!k.startsWith("evo:")&&!catalog.some(c=>c.key===k)).map(k=>describe(k,periods)).filter(Boolean);
   const entries=[...catalog.filter(c=>c.key!=='human'||!variants.some(v=>v.key.startsWith('human:'))),...variants];
   const locked=entries.filter(c=>!all.has(c.key));
   const count=entries.length-locked.length;
@@ -24,20 +25,22 @@ export function collection({person,books,earned,periods,equipped,filter,online})
       <p>${hidden?'획득하면 조건이 공개돼요.':esc(c.rule)}</p>
       ${owned?current?'<b>장착 중</b>':online&&!held.has(c.key)?'<small>운영자 동기화 대기</small>':`<button class="btn compact ghost" data-action="title-equip" data-id="${esc(id)}" data-value="${esc(c.key)}">대표로 장착</button>`:
       hidden||!person?'<small>미획득</small>':`<div class="title-progress"><progress max="${c.goal}" value="${progress}"></progress><small>${progress} / ${c.goal}</small></div>`}
-    </article>`;
+    ${held.has(c.key)?`<button class="btn compact ghost" data-action="title-pin" data-id="${esc(id)}" data-value="${esc(c.key)}">${pins.includes(c.key)?'내리기':'전시'}</button>`:''}</article>`;
   };
-  const tabs=[['all','전체'],['owned','보유'],['todo','도전 중'],['season','시즌 한정'],['hidden','히든'],['custom','운영자 지급']];
+  const tabs=[['all','일반 도감'],['growth','진화형 칭호'],['atlas','챔피언 도감'],['owned','보유'],['todo','도전 중'],['season','시즌 한정'],['hidden','히든'],['custom','운영자 지급']];
   const list=entries.filter(c=>filter==='all'||(filter==='owned'&&all.has(c.key))||(filter==='todo'&&!all.has(c.key))||(filter==='season'&&c.rank===5)||(filter==='hidden'&&c.rank===6)||(filter==='custom'&&c.key.startsWith('custom:')));
   return `<section class="panel panel-pad honors">
     <div class="honor-head"><div><h2>${person?esc(person.name)+' · ':''}칭호 도감</h2>
-    ${person?`<p>획득 ${count} / ${entries.length}　·　${Math.floor(100*count/entries.length)}%</p><progress value="${count}" max="${entries.length}"></progress>`:'<a href="#my">내 프로필을 연결해 획득한 칭호를 확인하세요.</a>'}</div>
+    ${person?`<p>일반 도감 ${count} / ${entries.length}　·　${Math.floor(100*count/entries.length)}%</p><progress value="${count}" max="${entries.length}"></progress>`:'<a href="#my">내 프로필을 연결해 획득한 칭호를 확인하세요.</a>'}</div>
     <div>${selected?badge(selected)+`<button class="btn compact ghost" data-action="title-equip" data-id="${esc(id)}" data-value="">장착 해제</button>`:'대표 칭호 미장착'}</div></div>
-    <p class="note">대표 칭호 1개만 모임에 보여요. 장착하지 않은 예능 칭호는 공개되지 않아요. 진행도는 조건에 가장 가까웠던 기록이며 비율 조건도 충족해야 획득해요.</p>
+    <p class="note">대표 칭호와 직접 전시한 업적만 모임에 보여요. 진행도는 조건에 가장 가까웠던 기록이며 비율 조건도 충족해야 획득해요.</p>
+    ${person?showcase(pins,periods,id,true):''}
     <details><summary>시즌 한정 보상 · ${trophies.length}종</summary><p>${trophies.join(' · ')}</p>
     <p>시즌 종료 후 공동 1위를 모두 선정해요. 승률왕과 최고의 듀오는 5전 이상 기준이에요. 라인별 최다승, 누적 MVP, 시즌 최고 상승폭, 최다 참가, 예능 기록(15데스·0킬 승리·시야 부족)을 비교해요.</p></details>
     <p class="note">시즌·하루 조건 외에는 정규 시즌 누적으로 계산해요. 분석 기록이 필요한 조건은 수치가 있는 경기만 사용해요. 획득한 칭호는 보관돼요.</p>
     <div class="segments">${tabs.map(([key,name])=>`<button data-action="title-filter" data-value="${key}" aria-pressed="${filter===key}">${name}</button>`).join('')}</div>
-    <div class="honor-list">${list.map(card).join('')||'<p class="note">해당 칭호가 아직 없어요.</p>'}</div></section>`;
+    ${person&&['all','owned','growth','atlas'].includes(filter)?growth(filter,live,all,id):''}
+    ${['growth','atlas'].includes(filter)?'':`<div class="honor-list">${list.map(card).join('')||'<p class="note">해당 칭호가 아직 없어요.</p>'}</div>`}</section>`;
 }
 
 export function titleAdmin(players,books,periods){

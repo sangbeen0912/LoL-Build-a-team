@@ -2,6 +2,13 @@ import {requireDeletedMatch} from './match-management.js';
 import {validateChampionPicks,mergeChampionPicks,isDeletedMatch,requireActiveMatch} from './match-stats.js';
 import {deletionSurvivor} from './preferences.js';
 // Only Firebase's public web configuration belongs in the browser. No Admin SDK keys.
+export function changeDisplay(before,value,pin){
+  const key=pin?before.key:value;
+  const pins=new Set(before.pins||[]);
+  if(pin){if(pins.has(value))pins.delete(value);else pins.add(value)}
+  if(pins.size>3)throw Error('대표 업적은 최대 3개예요. 먼저 하나를 내려주세요.');
+  return {...(key?{key}:{}),pins:[...pins]};
+}
 export class CloudStore {
   constructor(onAuth, onData, onError) { this.onAuth=onAuth; this.onData=onData; this.onError=onError; this.unsub=[]; this.watchVersion=0; }
   async init() {
@@ -128,10 +135,14 @@ export class CloudStore {
       await batch.commit();
     }
   }
-  async equipTitle(id,key){
+  async equipTitle(id,key,pin=false){
     const ref=this.ref('groups',this.groupId,'badges',id);
-    if(key)await this.f.setDoc(ref,{key});
-    else await this.f.deleteDoc(ref);
+    await this.f.runTransaction(this.db,async tx=>{
+      const before=(await tx.get(ref)).data()||{};
+      const next=changeDisplay(before,key,pin);
+      if(next.pins.length||next.key)tx.set(ref,next);
+      else tx.delete(ref);
+    });
   }
   activity(batch,text) {
     batch.set(this.ref('groups',this.groupId,'activity',crypto.randomUUID()),{text,actorUid:this.user.uid,createdAt:Date.now()});

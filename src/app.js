@@ -12,7 +12,9 @@ import {championById,championImage,searchChampions,addChampion,championVersion,s
 import {visibleGroups,firstGroup,deletionSurvivor} from './preferences.js';
 import { LANES, TIERS, tierKey, tierLabel, laneName, points, validatePlayer, summarize, demoState, arrangementError, swapAssignments, swapTeamColors } from './domain.js';
 import { icon } from './icons.js';
-import { CloudStore } from './cloud.js';
+import {showcase,trackDetail} from './evolution-view.js';
+import {tracks,evolutions} from './evolution.js';
+import { CloudStore,changeDisplay } from './cloud.js';
 import { validateSignup, authError, resetConfirmation } from './auth.js';
 
 const root=document.querySelector('#app'), modal=document.querySelector('#modal');
@@ -41,7 +43,10 @@ let free=null,draftUndo=[],recordQuery='';
 let historyToday=dayKey(Date.now()),openedDates=new Set();
 let honorFilter='all',achievements=new Map(),equipped=new Map(),honorScope='',honorReady=false;
 let loaded=new Set(),pendingGrants=new Set(),honorRetry=0;
+let newAward=null;
 function resetHonors(){
+  newAward=null;
+  if(modal.querySelector('.evo-info'))modal.close();
   loaded.clear();honorScope='';honorReady=false;honorFilter='all';pendingGrants=new Set();honorRetry=0;
 }
 function watchHonors(){
@@ -64,7 +69,10 @@ function addLocalGrants(grants){
 function updateHonors(){
   achievements=collectTitles(league);
   equipped=new Map((state.badges||[]).map(b=>[b.id,describe(b.key,league.periods)]));
-  for(const period of league.periods)period.badges=equipped;
+  for(const period of league.periods){
+    period.badges=equipped;
+    period.showcase=id=>showcase(pinsFor(id),league.periods,id);
+  }
   if(groupId&&(!honorReady||!loaded.has('matches')||!state.titleBooks))return;
   const books=new Map((state.titleBooks||[]).map(b=>[b.id,new Set(b.keys)]));
   if(isAdmin()&&Date.now()>=honorRetry){
@@ -95,27 +103,60 @@ function updateHonors(){
     const fresh=(state.titleBooks?.find(b=>b.id===me.id)?.keys||[]).filter(k=>!seen.has(k)&&describe(k,league.periods));
     if(!fresh.length)return;
     localStorage.setItem(key,JSON.stringify([...seen,...fresh]));
+    const latest=fresh.map(k=>evolutions.get(k)).filter(Boolean).sort((a,b)=>b.rank-a.rank)[0];
+    if(latest)newAward={id:me.id,item:latest,others:fresh.length-1};
     const scope=state;
     setTimeout(()=>{
-      if(scope===state&&me.id===ownProfile()?.id)toast('✦ 새 칭호 획득 · '+(fresh.length===1?describe(fresh[0],league.periods).name:fresh.length+'개')+' · 내 프로필에서 확인하세요.');
+      if(scope===state&&me.id===ownProfile()?.id){
+        const label=latest?.level>1?'칭호 진화 성공':'새 칭호 획득';
+        toast('✦ '+label+' · '+(latest?.name||describe(fresh[0],league.periods).name)+(fresh.length>1?' 외 '+(fresh.length-1)+'개':'')+' · 내 프로필에서 확인하세요.');
+      }
     },450);
   }catch{}
 }
+const pinsFor=id=>state.badges?.find(b=>b.id===id)?.pins||[];
+document.addEventListener('input',event=>{
+  if(event.target.id!=='atlas-search')return;
+  const clean=s=>s.toLowerCase().replaceAll(' ','');
+  for(const tile of root.querySelectorAll('.atlas .evo-tile')){
+    const t=tracks.get(tile.dataset.value);
+    tile.hidden=!clean(t.label+t.champ+t.stages.at(-1).name).includes(clean(event.target.value));
+  }
+});
 function myTitles(){
-  return collection({person:ownProfile(),books:state.titleBooks||[],earned:achievements,periods:league.periods,equipped,filter:honorFilter,online:!!groupId});
+  const id=ownProfile()?.id;
+  const item=newAward?.id===id?newAward?.item:null;
+  const notice=item&&state.titleBooks?.find(b=>b.id===id)?.keys.includes(item.key)?`<section class="showcase rank-${item.rank}">
+    <span>✦ ${item.level>1?'진화 성공':'칭호 획득'} · ${escape((item.level>1?tracks.get(item.id).stages[item.level-2].name+' → ':'')+item.name)}${newAward.others?' 외 '+newAward.others+'개':''}</span>
+    ${btn('기록 보기','title-track','compact ghost',`data-id="${escape(id)}" data-value="${item.id}"`)}
+    ${btn('장착하기','title-equip','compact primary',`data-id="${escape(id)}" data-value="${item.key}"`)}
+    ${btn('확인','title-noted','compact ghost')}</section>`:'';
+  return notice+collection({person:ownProfile(),books:state.titleBooks||[],earned:achievements,periods:league.periods,equipped,filter:honorFilter,online:!!groupId,pins:pinsFor(ownProfile()?.id)});
 }
 async function titleAction(a,id,value){
+  if(a==='title-noted'){newAward=null;render();return}
   if(a==='title-filter'){honorFilter=value;render();return}
-  if(a==='title-equip'){
+  if(a==='title-track'){
+    if(id!==ownProfile()?.id)throw Error('내 프로필을 확인해주세요.');
+    showModal('진화 기록',trackDetail(value,id,state.titleBooks||[],achievements,league.periods,pinsFor(id),equipped.get(id)?.key));return;
+  }
+  if(a==='title-equip'||a==='title-pin'){
+    const pin=a==='title-pin';
+    if(pin&&!value)throw Error('전시할 칭호를 선택해주세요.');
     if(id!==ownProfile()?.id)throw Error('본인 프로필에서만 장착할 수 있어요.');
     if(value&&(!state.titleBooks?.find(b=>b.id===id)?.keys.includes(value)||!describe(value,league.periods)))throw Error('획득한 칭호를 선택해주세요.');
-    if(groupId)await cloud.equipTitle(id,value);
+    const context=state;
+    if(!pin&&value===newAward?.item.key)newAward=null;
+    if(groupId)await cloud.equipTitle(id,value,pin);
     else{
+      const next=changeDisplay(state.badges?.find(b=>b.id===id)||{},value,pin);
       state.badges=(state.badges||[]).filter(b=>b.id!==id);
-      if(value)state.badges.push({id,key:value});
+      if(next.key||next.pins.length)state.badges.push({id,...next});
       persist();render();
     }
-    toast(value?'대표 칭호를 장착했어요.':'칭호를 해제했어요.');return;
+    if(state!==context)return;
+    if(modal.open&&modal.querySelector('.evo-info'))modal.close();
+    toast(pin?'대표 업적을 변경했어요.':value?'대표 칭호를 장착했어요.':'칭호를 해제했어요.');return;
   }
   if(!isAdmin())throw Error('운영자만 칭호를 지급할 수 있어요.');
   const name=root.querySelector('#award-name'),rank=root.querySelector('#award-rank');
@@ -347,7 +388,7 @@ function directoryBody(){
   return `<section class="panel directory-scroll">${rosterTable(list,false)}</section>
   ${p?`<section class="panel detail" id="member-detail"><div class="identity">${portrait(p)}<b>${escape(p.name)}</b>${badge(equipped.get(p.id))}<small>${p.ownerUid?'계정 연결됨':'운영자 등록'}</small>
   ${archivedView?(isAdmin()?btn('명단으로 복원','restore-player','compact',`data-id="${escape(p.id)}"`):''):btn(canEdit(p)?'정보 수정':'정보 보기','edit-player','compact',`data-id="${escape(p.id)}"`)}</div>
-  ${laneTable(p)}${most3Markup(p)}
+  ${showcase(pinsFor(p.id),league.periods,p.id)}${laneTable(p)}${most3Markup(p)}
   ${!archivedView?`<div class="cap">${btn(selected.has(p.id)?'참가 취소':'참가 선택','toggle-player','compact ghost',`data-id="${escape(p.id)}"`)}${btn('시즌 전적 보기','member-stats','compact',`data-id="${escape(p.id)}"`)}</div>`:''}</section>`:''}`;
 }
 function membersPage(){return `${headline('멤버 관리 <em>'+playerList().length+'명</em>',btn('+ 멤버 추가','add-player','primary compact',isAdmin()?'':'disabled'))}
@@ -581,7 +622,7 @@ async function action(button){const a=button.dataset.action,id=button.dataset.id
   const value=button.dataset.value;
   if(a.startsWith('title-'))return titleAction(a,id,value);
   if(a==='more-menu'){showModal('더보기',`<div class="more-links">${navigation()}</div>`);return;}
-  if(a==='open-record'){recordQuery='';
+  if(a==='open-record'){if(modal.open)modal.close();recordQuery='';
     const m=state.matches.find(x=>x.id===id);if(!m)return;
     day='';historyPeriod='';historyView='matches';closedDays.clear();openedDates.clear();
     expandedMatches.clear();openedDates.add(dayKey(m.createdAt));expandedMatches.add(id);location.hash='history';return;

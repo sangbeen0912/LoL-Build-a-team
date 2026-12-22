@@ -136,8 +136,12 @@ service cloud.firestore {
           return member(g) && get(/databases/$(database)/documents/groups/$(g)/players/$(p)).data.ownerUid == request.auth.uid;
         }
         function validBadge(d) {
-          return d.keys().hasOnly(['key']) && smallString(d.key,100)
-            && d.key in get(/databases/$(database)/documents/groups/$(g)/titleBooks/$(p)).data.keys;
+          let pins = d.get('pins', []);
+          let owned = get(/databases/$(database)/documents/groups/$(g)/titleBooks/$(p)).data.keys;
+          return d.keys().hasOnly(['key','pins']) && pins is list && pins.size() <= 3
+            && pins.toSet().size() == pins.size() && owned.hasAll(pins)
+            && (pins.size() > 0 || 'key' in d)
+            && (!('key' in d) || (smallString(d.key,100) && d.key in owned));
         }
         allow read: if member(g);
         allow create, update: if ownsProfile() && validBadge(request.resource.data);

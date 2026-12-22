@@ -1,3 +1,4 @@
+import {evolve,evolutions} from './evolution.js';
 import {LANES,TIERS} from './domain.js';
 import {championById,signatureChampions} from './champions.js';
 import {dayKey,tierName} from './league.js';
@@ -66,6 +67,7 @@ export const trophies=['최다승','승률왕','MVP',...LANES.map(l=>'최고의 
 const byKey=new Map(catalog.map(d=>[d.key,d]));
 export function describe(key,periods){
   if(typeof key!=='string')return;
+  if(evolutions.has(key))return evolutions.get(key);
   if(byKey.has(key)&&key!=='human')return byKey.get(key);
   const [type,num,tail]=key.split(':');
   if(type==='human'&&championById.has(num))return {...byKey.get(type),key,name:'인간 '+championById.get(num).name};
@@ -113,14 +115,14 @@ function leaders(people,score,give){
 
 // Prefix checks preserve achievements even when a streak ends or win rate falls.
 export function collectTitles(league){
-  const books=new Map();
+  const books=new Map();let order=0;
   for(const period of league.periods){
     if(period.off)continue;
     const season=new Map(),pairs=new Map();
     let total=0;
     for(const m of period.records){
       if(m.result!=='blue'&&m.result!=='red')continue;
-      total++;
+      total++;order++;
       const entries=[...m.blue,...m.red],report=reportRows(m);
       const scores=report.length?performance(report).map(v=>v.score):[];
       const best=Math.max(...scores),ranked=[...scores].sort((a,b)=>a-b);
@@ -193,11 +195,12 @@ export function collectTitles(league){
         const estimate=side?1-blueChance:blueChance;
         if(won&&estimate<=.4)count(p,'lucky');
         if(won&&estimate<=.2)count(p,'miracle');
-        if(!report.length){p.immortal=0;p.mvpRun=0;p.ace=0;continue}
+        if(!report.length){p.immortal=0;p.mvpRun=0;p.ace=0;evolve(p,m,period,role,pick,won,null,false,false,order);continue}
         const row=report[i],mvp=scores[i]===best&&best>50;
         const ace=!won&&scores[i]===Math.max(...scores.slice(side,side+5))&&scores[i]>Math.min(...scores.slice(side,side+5));
         p.mvpRun=mvp?(p.mvpRun||0)+1:0;
         p.immortal=row.d===0?(p.immortal||0)+1:0;
+        evolve(p,m,period,role,pick,won,row,mvp,ace,order);
         mark(p,'carry3',p.mvpRun);mark(p,'immortal',p.immortal);mark(p,'tank25',row.k);
         if(won&&!row.k&&row.d>=10)count(p,'passenger');
         if(!row.k&&!row.d&&row.assists>=20)count(p,'buddha');

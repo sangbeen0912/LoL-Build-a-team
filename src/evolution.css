@@ -1,0 +1,31 @@
+.evo-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(215px,100%),1fr));gap:10px;margin:14px 0 22px}
+.evo-tile,.evo-info article,.showcase{padding:14px;border-radius:8px;background:#1b2231;border:1px solid #354056;min-width:0;text-align:left;overflow-wrap:anywhere}
+.evo-tile:not([hidden]){display:flex;flex-direction:column;gap:5px;justify-content:center}
+.evo-tile>span{display:flex;align-items:center;gap:10px}
+.evo-tile img{border-radius:7px;border:2px solid var(--rank);object-fit:cover}
+.evo-tile.locked img{filter:grayscale(1);opacity:.65}
+.evo-tile strong,.evo-info strong,.showcase span{display:block;color:var(--rank);font-size:15px}
+.evo-tile.earned,.evo-info article{border-left:3px solid var(--rank)}
+.evo-tile.complete{border:1px solid #f6ce76;background:linear-gradient(120deg,#342b20,#1b2231)}
+button.evo-tile:hover,button.evo-tile:focus-visible{outline:2px solid #82baff;outline-offset:1px}
+.honors .evo-tile progress{width:100%;height:7px;accent-color:var(--rank);margin:6px 0 2px}
+.evo-info article{margin:10px 0}
+.evo-info p{color:#c4ccdd;font-size:13px;margin:6px 0;line-height:1.6}
+.evo-info button,.honor-card button{margin:4px 5px 0 0}
+.showcase{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:12px 0}
+.showcase span{font-size:13px}
+.showcase button{margin-left:5px}
+#atlas-search{max-width:100%}
+@media(prefers-reduced-motion:no-preference){
+ .evo-tile.rank-4 strong,.honor.rank-4,.showcase .rank-4,.evo-info .rank-4 strong{background:linear-gradient(95deg,#ff97b6,#ffe295,#cc9bff,#ff97b6);background-size:220%;background-clip:text;color:transparent;animation:honor-shine 6s linear infinite}
+}
+@keyframes honor-shine{to{background-position:220%}}
+@media(max-width:580px){
+ .evo-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+ .evo-tile{padding:10px}
+ .evo-tile>span{align-items:flex-start;flex-wrap:wrap;gap:5px}
+ .evo-tile strong{font-size:13px}
+ .evo-tile img{width:34px;height:34px}
+ .showcase{padding:10px}
+ .honors .evo-tile small{font-size:11px}
+}
