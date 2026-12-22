@@ -176,6 +176,14 @@ export class CloudStore {
       tx.set(activityRef,{text:result?'경기 결과 기록':'경기 결과 취소',actorUid:uid,createdAt:Date.now()});
     });
   }
+  async saveMemo(id,base,memo){
+    const uid=this.user.uid,ref=this.ref('groups',this.groupId,'matches',id);
+    await this.f.runTransaction(this.db,async tx=>{
+      const current=requireActiveMatch((await tx.get(ref)).data());
+      if((current.memo||'')!==base)throw Error('다른 운영자가 메모를 수정했어요. 다시 열어 확인해주세요.');
+      tx.update(ref,{memo,updatedBy:uid});
+    });
+  }
   async saveAnalysis(id,base,patch){
     const groupId=this.groupId,uid=this.user.uid,ref=this.ref('groups',groupId,'matches',id);
     const activity=this.ref('groups',groupId,'activity',crypto.randomUUID());

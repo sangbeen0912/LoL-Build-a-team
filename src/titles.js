@@ -49,7 +49,17 @@ const definitions=[
  ['attendance','개근상',2,'종료 시즌 전체 경기 중 90% 이상 참가',90],
  ['secret1','무결점',6,'데스 없이 킬과 어시스트 합계 20 이상',1],
  ['secret2','다섯 빛깔 승리',6,'하루 동안 다섯 라인에서 모두 승리',5],
- ['secret3','역전의 주인공',6,'예상 승률 25% 이하에서 MVP로 승리',1]
+ ['secret3','역전의 주인공',6,'예상 승률 25% 이하에서 MVP로 승리',1],
+ ['immortal','불사신',6,'3경기 연속 0데스',3],
+ ['tank25','살인전차',6,'한 경기 25킬 이상',25],
+ ['passenger','의문의 승객',6,'0킬 10데스 이상으로 승리',1,true],
+ ['buddha','협곡의 부처',6,'0킬 0데스 20어시스트 이상',1],
+ ['alternating','운명의 장난',6,'승패를 번갈아 10경기 기록',10],
+ ['recovery','인간승리',6,'10연패 이상 직후 5연승',5],
+ ['carry3','내가 캐리할게',6,'3경기 연속 MVP',3],
+ ['traitor','배신자',6,'직전 참가 경기 팀원 4명을 상대로 승리',1,true],
+ ['diverse10','챔피언의 신',6,'서로 다른 챔피언으로 10연승',10],
+ ['miracle','기적의 사나이',6,'예상 승률 20% 이하에서 3승',3]
 ];
 export const catalog=definitions.map(([key,name,rank,rule,goal,joke=false])=>({key,name,rank,rule,goal,joke}));
 export const trophies=['최다승','승률왕','MVP',...LANES.map(l=>'최고의 '+l.name),'최고의 듀오','성장왕','철인','최고의 예능인'];
@@ -128,12 +138,19 @@ export function collectTitles(league){
         update(s.lanes,lane,won);
         if(p.day!==day){p.day=day;p.daily=0;p.net=0;p.roles.clear()}
         mark(p,'home',++p.daily);
+        p.alternating=p.lastWin===won?1:(p.alternating||0)+1;p.lastWin=won;
+        mark(p,'alternating',p.alternating);
+        const opponents=entries.slice(5-side,10-side).map(e=>e.player.id);
+        if(won&&p.former?.length===4&&p.former.every(x=>opponents.includes(x)))count(p,'traitor');
+        p.former=entries.slice(side,side+5).map(e=>e.player.id).filter(x=>x!==id);
         if(won){
+          if(p.loss>=10)p.recovery=true;
+          if(p.recovery)mark(p,'recovery',p.streak+1);
           if(p.loss>=5)p.rebound=true;
           p.loss=0;p.streak++;p.roles.add(lane);
           mark(p,'secret2',p.roles.size);
           if(p.rebound)mark(p,'comeback',p.streak);
-        }else{p.rebound=false;p.loss++;p.streak=0}
+        }else{p.recovery=false;p.rebound=false;p.loss++;p.streak=0}
         for(const k of ['win5','win10'])mark(p,k,p.streak);
         for(const k of ['loss5','loss10'])mark(p,k,p.loss);
         const r=update(p.lanes,lane,won);
@@ -152,6 +169,8 @@ export function collectTitles(league){
           if(won&&tierIndex(line.opponent)-tierIndex(line.before)>=2)count(p,'giant');
         }
         const pick=m.championPicks?.[id];
+        p.chain=won&&championById.has(pick)?[...(p.chain||[]),pick].slice(-10):[];
+        mark(p,'diverse10',new Set(p.chain).size);
         if(championById.has(pick)){
           const c=update(p.champs,pick,won);
           if(won)p.wonChamps.add(pick);
@@ -173,9 +192,15 @@ export function collectTitles(league){
         }
         const estimate=side?1-blueChance:blueChance;
         if(won&&estimate<=.4)count(p,'lucky');
-        if(!report.length){p.ace=0;continue}
+        if(won&&estimate<=.2)count(p,'miracle');
+        if(!report.length){p.immortal=0;p.mvpRun=0;p.ace=0;continue}
         const row=report[i],mvp=scores[i]===best&&best>50;
         const ace=!won&&scores[i]===Math.max(...scores.slice(side,side+5))&&scores[i]>Math.min(...scores.slice(side,side+5));
+        p.mvpRun=mvp?(p.mvpRun||0)+1:0;
+        p.immortal=row.d===0?(p.immortal||0)+1:0;
+        mark(p,'carry3',p.mvpRun);mark(p,'immortal',p.immortal);mark(p,'tank25',row.k);
+        if(won&&!row.k&&row.d>=10)count(p,'passenger');
+        if(!row.k&&!row.d&&row.assists>=20)count(p,'buddha');
         if(mvp){mark(p,'disaster',++s.mvp);if(!won)count(p,'driver');if(won&&estimate<=.25)count(p,'secret3')}
         if(ace)count(p,'unlucky');
         p.ace=ace?p.ace+1:0;mark(p,'tears',p.ace);

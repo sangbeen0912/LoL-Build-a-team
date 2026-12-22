@@ -19,7 +19,7 @@ export function collection({person,books,earned,periods,equipped,filter,online})
     const current=selected?.key===c.key;
     const progress=live?.progress.get(c.key)||0;
     return `<article class="honor-card rank-${c.rank} ${owned?'unlocked':''}">
-      <div><span>${ranks[c.rank]}</span>${c.joke?'<span>선택 공개</span>':''}</div>
+      <div><span>${ranks[c.rank]}</span>${!hidden&&c.joke?'<span>선택 공개</span>':''}</div>
       <strong>${hidden?'???':esc(c.name)}</strong>
       <p>${hidden?'획득하면 조건이 공개돼요.':esc(c.rule)}</p>
       ${owned?current?'<b>장착 중</b>':online&&!held.has(c.key)?'<small>운영자 동기화 대기</small>':`<button class="btn compact ghost" data-action="title-equip" data-id="${esc(id)}" data-value="${esc(c.key)}">대표로 장착</button>`:

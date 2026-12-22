@@ -1,7 +1,9 @@
 import {champions} from './champions.js';
 import {LANES} from './domain.js';
 import {matchEntries} from './match-stats.js';
-import {fields,keys,mergeStats,prepareReport,reportRows,performance} from './analysis.js';
+import {ranked} from './insights.js';
+import {compare} from './record-view.js';
+import {fields,keys,mergeStats,prepareReport,reportRows} from './analysis.js';
 
 
 const esc=value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
@@ -201,10 +203,11 @@ export function openAnalysis(modal,showModal,match,players,save){
 }
 
 export function summary(match,open=false){
-  const rows=reportRows(match);if(!rows.length)return '';
-  const stats=performance(rows),best=Math.max(...stats.map(s=>s.score)),entries=matchEntries(match);
-  return `<details class="scan-summary" ${open?'open':''}><summary>개인 활약도 · ${esc(rows[0].time)} ${match.result?(match.result==='blue'?'블루 승리':'레드 승리'):''}</summary>
+  const rows=ranked(match);if(!rows.length)return '';
+  const leaders=rows.filter(r=>r.award).map(r=>r.award+' '+esc(r.name)).join(' · ');
+  return `<details class="scan-summary" ${open?'open':''}><summary>개인 활약도 · ${esc(rows[0].time)} ${match.result?(match.result==='blue'?'블루 승리':'레드 승리'):''} ${leaders}</summary>
+    ${compare(rows)}
     <p class="note">맞라인 비교 · 50점은 동률이에요. KDA, 딜량, 골드, CS, 킬 관여율, 시야, 포탑을 라인별로 가중하고 누락된 항목은 제외해요. 내전 티어에는 반영하지 않아요.</p>
-    <div class="scan-grid"><table><thead><tr><th>멤버</th><th>활약도</th><th>킬 관여</th>${keys.map(k=>`<th>${fields[k]}</th>`).join('')}</tr></thead><tbody>
-    ${rows.map((r,i)=>`<tr class="${i<5?'blue':'red'}"><td>${esc(entries[i].player.name)}</td><td>${stats[i].score===best&&best>50?'★ MVP ':''}${stats[i].score}점</td><td>${stats[i].kp}%</td>${keys.map(k=>`<td>${r[k]?.toLocaleString()??'—'}</td>`).join('')}</tr>`).join('')}</tbody></table></div></details>`;
+    <div class="scan-grid"><table><thead><tr><th>순위</th><th>멤버</th><th>활약도</th><th>킬 관여</th>${keys.map(k=>`<th>${fields[k]}</th>`).join('')}</tr></thead><tbody>
+    ${[...rows].sort((a,b)=>a.rank-b.rank).map(r=>`<tr class="${r.team}"><td>${r.rank}</td><td>${esc(r.name)}</td><td>${r.award} ${r.score}점</td><td>${r.kp}%</td>${keys.map(k=>`<td>${r[k]?.toLocaleString()??'—'}</td>`).join('')}</tr>`).join('')}</tbody></table></div></details>`;
 }

@@ -1,0 +1,47 @@
+.skill-box,.lane-stats{padding:12px 14px;margin:12px 0;background:var(--raised);border:1px solid #364056;border-radius:6px;overflow-wrap:anywhere}
+.skill-box summary,.lane-stats summary{font-weight:600;cursor:pointer;line-height:1.7}
+.skill-box small,.free-draft small{color:#acb9cf;line-height:1.6}
+.skill-box p,.skill-box details,.lane-stats details{margin:10px 0}
+.skill-body{display:grid;align-items:center;grid-template-columns:minmax(245px,38%) 1fr;gap:14px}
+.skill-chart{width:100%;max-width:360px;display:block;margin:auto}
+.daily-grid,.draft-power,.free-roster{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0}
+.daily-grid span{padding:6px 0;border-bottom:1px solid #434b60}
+.compare-line,.compare-line span{display:flex;align-items:center;gap:6px}
+.compare-line{font-size:12px;padding:4px 0}
+.compare-line b{width:68px;text-align:center}
+.compare-line span{flex:1;min-width:0;justify-content:flex-end}
+.compare-line span:last-child{flex-direction:row-reverse}
+.compare-line meter{flex:1;min-width:12px;width:0;height:16px}
+.compare-line span:first-child meter{transform:scaleX(-1)}
+.compare-line meter::-webkit-meter-optimum-value{background:#509cff}
+.compare-line span:last-child meter::-webkit-meter-optimum-value{background:#ff7788}
+.compare-line meter::-moz-meter-bar{background:#509cff}
+.compare-line span:last-child meter::-moz-meter-bar{background:#ff7788}
+#match-search{display:flex;flex-wrap:wrap;gap:6px;max-width:100%}
+#match-search input{flex:1;min-width:100px;width:185px}
+#record-memo,.share-card{width:100%;display:block}
+.record-note{white-space:pre-wrap;overflow-wrap:anywhere;padding:12px;border-left:3px solid #529aff;background:var(--raised)}
+.free-draft fieldset{min-width:0;margin:0;padding:0;border:0}
+.draft-power>div,.free-row{background:var(--raised);border-radius:5px;padding:10px}
+.draft-power>div{display:grid;gap:5px;overflow-wrap:anywhere;border-top:3px solid #509cff}
+.draft-power>.red{border-color:#ff7788}
+.free-row{display:grid;grid-template-columns:minmax(0,1fr) auto 82px auto auto;gap:6px;align-items:center}
+.free-row b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.free-row button,.free-row select{border:1px solid #414c64;color:#cfdaee;padding:5px 7px;border-radius:4px;min-height:32px;font-size:13px;background:#202736}
+.free-row button[aria-pressed=true]{background:#635325;color:#fff3ad}
+.free-row .blue[aria-pressed=true]{background:#245cab;color:white}
+.free-row .red[aria-pressed=true]{background:#a02b47;color:white}
+.free-row button:hover:not(:disabled){border-color:#88baff}
+.free-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin:12px 0}
+.free-draft .result-section{margin-top:20px}
+@media(max-width:990px){.free-roster{grid-template-columns:1fr}}
+@media(max-width:700px){
+ .skill-body,.daily-grid{grid-template-columns:minmax(0,1fr)}
+ .free-row{padding:5px;gap:3px;grid-template-columns:minmax(0,1fr) 65px auto auto}
+ .free-row small{display:none}
+ .free-row button,.free-row select{padding:5px 4px;font-size:12px}
+ .lane-stats,.skill-box{padding:8px}
+ .compare-line{font-size:11px;gap:2px}
+ .compare-line b{width:57px}
+ .desk .segments button{padding:8px}
+}

@@ -166,7 +166,8 @@ service cloud.firestore {
           && request.resource.data.result in ['blue','red',null]
           && validMatchPicks(request.resource.data) && validMatchDeletion(request.resource.data)
           && ((resource.data.get('deleted',false) == false && request.resource.data.get('deleted',false) == false
-              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['result','updatedBy','championPicks','analysis'])
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['result','updatedBy','championPicks','analysis','memo'])
+              && request.resource.data.get('memo','') is string && request.resource.data.get('memo','').size()<=500
               && (!('analysis' in request.resource.data) || smallString(request.resource.data.analysis,4096)))
             || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['deleted','updatedBy'])
               && request.resource.data.deleted is bool && request.resource.data.deleted != resource.data.get('deleted',false)));

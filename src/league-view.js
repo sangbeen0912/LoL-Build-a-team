@@ -1,3 +1,4 @@
+import {insightsView} from './insights.js';
 import {badge} from './title-view.js';
 import {championImage,championById} from './champions.js';
 import {LANES,laneName,points,tierLabel,tierKey} from './domain.js';
@@ -42,7 +43,7 @@ export function drafting(players,picks){
   ${players.filter(p=>!picks.includes(p.id)).map(p=>`<div class="draft-row">${cell(p)}${button('pick-draft','지명',p.id)}</div>`).join('')}</section>${side(1)}</div>
   <div class="league-row">${n?button('undo-draft','한 단계 취소'):''}${button('stop-draft','드래프트 종료')}${n===10?button('finish-draft','지명한 팀으로 편성'):''}</div></section>`;
 }
-export function dateList(matches,card,closed=new Set(),opened=new Set(),today=dayKey(Date.now())){
+export function dateList(matches,card,closed=new Set(),opened=new Set(),today=dayKey(Date.now()),recap=()=>''){
   const folded=key=>key===today?closed.has(key):!opened.has(key);
   const dates=new Map();
   for(const m of matches){
@@ -50,7 +51,7 @@ export function dateList(matches,card,closed=new Set(),opened=new Set(),today=da
     if(!dates.has(key))dates.set(key,[]);
     dates.get(key).push(m);
   }
-  return [...dates].map(([key,ms])=>`<section class="league-day"><button class="btn ghost" aria-expanded="${!folded(key)}" data-action="fold-day" data-id="${key}">${folded(key)?'▸':'▾'}　${key}　·　${ms.length}경기</button>${folded(key)?'':ms.map(card).join('')}</section>`).join('');
+  return [...dates].map(([key,ms])=>`<section class="league-day"><button class="btn ghost" aria-expanded="${!folded(key)}" data-action="fold-day" data-id="${key}">${folded(key)?'▸':'▾'}　${key}　·　${ms.length}경기</button>${folded(key)?'':recap(ms)+ms.map(card).join('')}</section>`).join('');
 }
 function graph(r){
   const high=Math.max(...r.series),low=Math.min(...r.series),d=r.score-r.initial;
@@ -183,6 +184,7 @@ export function playerCard(period,person,lane,profile,relationships){
     <p>${p.games}전 ${win(p)}</p>
     <div class="recent-form">${recentForm(period,p,lane)}</div>
     <p>모스트 3　${seasonPicks(p)}</p>
+    ${insightsView(period,p.id,lane,profile)}
 
     ${!lane?laneSummary(period,p.id,profile):`<p>현재 등록 티어　${stat?esc(tierLabel(stat)):'미등록'}${period.off?'':'　내전 티어　'+tierName(r.score)}</p>
       ${period.off?'':trustText(r)+graph(r)}${championRows(period,p,lane)}`}
