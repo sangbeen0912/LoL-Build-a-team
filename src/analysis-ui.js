@@ -202,11 +202,11 @@ export function openAnalysis(modal,showModal,match,players,save){
   if(saved.length)message('저장된 분석이에요. 새 점수판을 추가하면 초안이 교체돼요.');
 }
 
-export function summary(match,open=false){
+export function summary(match,open=false,statsOnly=false){
   const rows=ranked(match);if(!rows.length)return '';
   const leaders=rows.filter(r=>r.award).map(r=>r.award+' '+esc(r.name)).join(' · ');
   return `<details class="scan-summary" ${open?'open':''}><summary>개인 활약도 · ${esc(rows[0].time)} ${match.result?(match.result==='blue'?'블루 승리':'레드 승리'):''} ${leaders}</summary>
-    ${compare(rows)}
+    ${statsOnly?'':compare(rows)}
     <p class="note">맞라인 비교 · 50점은 동률이에요. KDA, 딜량, 골드, CS, 킬 관여율, 시야, 포탑을 라인별로 가중하고 누락된 항목은 제외해요. 내전 티어에는 반영하지 않아요.</p>
     <div class="scan-grid"><table><thead><tr><th>순위</th><th>멤버</th><th>활약도</th><th>킬 관여</th>${keys.map(k=>`<th>${fields[k]}</th>`).join('')}</tr></thead><tbody>
     ${[...rows].sort((a,b)=>a.rank-b.rank).map(r=>`<tr class="${r.team}"><td>${r.rank}</td><td>${esc(r.name)}</td><td>${r.award} ${r.score}점</td><td>${r.kp}%</td>${keys.map(k=>`<td>${r[k]?.toLocaleString()??'—'}</td>`).join('')}</tr>`).join('')}</tbody></table></div></details>`;

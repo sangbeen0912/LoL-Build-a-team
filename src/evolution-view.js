@@ -51,8 +51,9 @@ export function growth(filter,book,keys,id){
     const champs=list.filter(x=>x.t.champ).sort((a,b)=>b.value-a.value||b.wins-a.wins);
     return `<p>공식 칭호 ${champs.filter(x=>!x.next).length} / ${champs.length}개 · 플레이 ${champs.filter(x=>x.value).length}종</p>
       <p class="note">입문자 1경기 → 숙련자 2경기 → 장인 4경기 → 공식 칭호 6경기 또는 4승</p>
-      <label>챔피언 검색 <input type="search" id="atlas-search" placeholder="이름 또는 공식 칭호"></label>
-      <div class="evo-grid atlas">${champs.map(x=>tile(x,id)).join('')}</div>`;
+      <div class="ui-filters"><label>챔피언 검색 <input type="search" id="atlas-search" placeholder="이름 또는 공식 칭호"></label><select id="atlas-stage" aria-label="획득 단계"><option value="">전체 단계</option><option value="0">미획득</option><option value="1">입문자</option><option value="2">숙련자</option><option value="3">장인</option><option value="4">최종 진화</option></select></div>
+      <div class="evo-grid atlas">${champs.map(({t,last,next,text})=>`<button class="evo-tile rank-${last?.rank??0} ${last?'earned':'locked'} ${next?'':'complete'}" data-stage="${last?.level||0}" data-tip="${esc(last?.name||t.label+' 미획득')} · ${text}${next?' → '+esc(next.name):''}" data-action="title-track" data-id="${esc(id)}" data-value="${t.id}">
+      <img loading="lazy" alt="" src="${championImage(t.champ)}"><strong>${esc(t.label)}</strong><small>${['미획득','입문자','숙련자','장인','전설'][last?.level||0]}</small></button>`).join('')}</div>`;
   }
   const close=list.filter(x=>x.next&&x.ratio>0).sort((a,b)=>b.ratio-a.ratio).slice(0,3);
   return close.length?`<h3>다음 진화까지</h3><div class="evo-grid">${close.map(x=>tile(x,id)).join('')}</div>`:'';

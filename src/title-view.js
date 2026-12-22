@@ -19,7 +19,7 @@ export function collection({person,books,earned,periods,equipped,filter,online,p
     const owned=all.has(c.key),hidden=!owned&&c.rank===6;
     const current=selected?.key===c.key;
     const progress=live?.progress.get(c.key)||0;
-    return `<article class="honor-card rank-${c.rank} ${owned?'unlocked':''}">
+    return `<article data-owned="${owned?1:0}" data-rank="${c.rank}" data-custom="${c.key.startsWith('custom:')?1:0}" class="honor-card rank-${c.rank} ${owned?'unlocked':''}">
       <div><span>${ranks[c.rank]}</span>${!hidden&&c.joke?'<span>선택 공개</span>':''}</div>
       <strong>${hidden?'???':esc(c.name)}</strong>
       <p>${hidden?'획득하면 조건이 공개돼요.':esc(c.rule)}</p>
@@ -27,7 +27,7 @@ export function collection({person,books,earned,periods,equipped,filter,online,p
       hidden||!person?'<small>미획득</small>':`<div class="title-progress"><progress max="${c.goal}" value="${progress}"></progress><small>${progress} / ${c.goal}</small></div>`}
     ${held.has(c.key)?`<button class="btn compact ghost" data-action="title-pin" data-id="${esc(id)}" data-value="${esc(c.key)}">${pins.includes(c.key)?'내리기':'전시'}</button>`:''}</article>`;
   };
-  const tabs=[['all','일반 도감'],['growth','진화형 칭호'],['atlas','챔피언 도감'],['owned','보유'],['todo','도전 중'],['season','시즌 한정'],['hidden','히든'],['custom','운영자 지급']];
+  const tabs=[['all','일반 도감'],['growth','진화형 칭호'],['atlas','챔피언 도감'],['hidden','히든'],['season','시즌']];
   const list=entries.filter(c=>filter==='all'||(filter==='owned'&&all.has(c.key))||(filter==='todo'&&!all.has(c.key))||(filter==='season'&&c.rank===5)||(filter==='hidden'&&c.rank===6)||(filter==='custom'&&c.key.startsWith('custom:')));
   return `<section class="panel panel-pad honors">
     <div class="honor-head"><div><h2>${person?esc(person.name)+' · ':''}칭호 도감</h2>
@@ -39,6 +39,11 @@ export function collection({person,books,earned,periods,equipped,filter,online,p
     <p>시즌 종료 후 공동 1위를 모두 선정해요. 승률왕과 최고의 듀오는 5전 이상 기준이에요. 라인별 최다승, 누적 MVP, 시즌 최고 상승폭, 최다 참가, 예능 기록(15데스·0킬 승리·시야 부족)을 비교해요.</p></details>
     <p class="note">시즌·하루 조건 외에는 정규 시즌 누적으로 계산해요. 분석 기록이 필요한 조건은 수치가 있는 경기만 사용해요. 획득한 칭호는 보관돼요.</p>
     <div class="segments">${tabs.map(([key,name])=>`<button data-action="title-filter" data-value="${key}" aria-pressed="${filter===key}">${name}</button>`).join('')}</div>
+    ${!['growth','atlas'].includes(filter)?`<div class="ui-filters">
+      <input type="search" id="award-query" aria-label="칭호 검색" placeholder="칭호 검색">
+      <select id="award-state" aria-label="칭호 획득 여부"><option value="">획득 여부 전체</option><option value="1">보유</option><option value="0">도전 중</option><option value="custom">운영자 지급</option></select>
+      <select id="award-grade" aria-label="등급"><option value="">전체 등급</option>${ranks.map((r,i)=>`<option value="${i}">${r}</option>`).join('')}</select>
+    </div>`:''}
     ${person&&['all','owned','growth','atlas'].includes(filter)?growth(filter,live,all,id):''}
     ${['growth','atlas'].includes(filter)?'':`<div class="honor-list">${list.map(card).join('')||'<p class="note">해당 칭호가 아직 없어요.</p>'}</div>`}</section>`;
 }

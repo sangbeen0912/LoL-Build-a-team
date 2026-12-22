@@ -53,7 +53,7 @@ export function draftView(players,base,plan,undo,busy,result){
     <fieldset ${busy?'disabled':''}><div class="free-roster">${players.map(p=>{
       const id=p.id,side=teamLocks[id],captain=!!side&&plan.captains[side]===id;
       const opt=(c,label)=>`<button data-action="free-side" data-id="${esc(id)}" data-value="${c}" class="${c}" aria-pressed="${side===c}" ${base.teamLocks[id]?'disabled':''}>${label}</button>`;
-      return `<div class="free-row"><b>${esc(p.name)}</b><small>${strength(p).toLocaleString()}</small>
+      return `<div class="free-row"><b tabindex="0" data-mini="${esc(id)}">${esc(p.name)}</b><small>${strength(p).toLocaleString()}</small>
         <select data-free-lane="${esc(id)}" aria-label="${esc(p.name)} 라인" ${base.locks[id]?'disabled':''}><option value="">자동</option>
           ${p.stats.filter(s=>!s.disabled).map(s=>`<option value="${esc(s.lane)}" ${locks[id]===s.lane?'selected':''}>${LANES.find(l=>l.id===s.lane)?.name||'미등록'}</option>`).join('')}</select>
         <div>${opt('blue','블루')}${opt('red','레드')}${opt('','취소')}</div>
@@ -63,5 +63,5 @@ export function draftView(players,base,plan,undo,busy,result){
     <button class="btn ghost compact" data-action="free-undo" ${undo?'':'disabled'}>되돌리기</button>
     <button class="btn primary compact" data-action="free-finish">${busy?'계산 중…':remaining?'남은 인원 자동 편성':'라인 자동 최적화'}</button></div></fieldset>
     <small>★ 팀장 · 같은 팀 / 다른 팀과 기존 고정은 유지돼요. 기존 고정은 자동 편성 탭에서 해제하세요.</small>
-    ${result||''}</section>`;
+    ${result?`<div class="formation">${result}</div>`:''}</section>`;
 }

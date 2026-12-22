@@ -38,7 +38,9 @@ try{if(localStorage.getItem(TEAM_VIEW)==='brief')formationView='brief';}catch{}
 let rosterOpen=false;
 let directoryId='',archivedView=false,showRegistered=false,setting='general',statTab='league',homeSeason='',optionsOpen=false;
 import {blankDraft,freeOptions,assign,draftView} from './free-draft.js';
-import {daily,matchesQuery,shareCard} from './record-view.js';
+import {ranked,analyze,styleNote} from './insights.js';
+import {growth} from './evolution-view.js';
+import {daily,matchesQuery,shareCard,compare} from './record-view.js';
 let free=null,draftUndo=[],recordQuery='';
 let historyToday=dayKey(Date.now()),openedDates=new Set();
 let honorFilter='all',achievements=new Map(),equipped=new Map(),honorScope='',honorReady=false;
@@ -115,13 +117,88 @@ function updateHonors(){
   }catch{}
 }
 const pinsFor=id=>state.badges?.find(b=>b.id===id)?.pins||[];
-document.addEventListener('input',event=>{
-  if(event.target.id!=='atlas-search')return;
+// Shared keyboard, pointer and tap affordances. Keep tips outside clipping panels.
+const tip=document.createElement('aside');
+tip.id='quick-tip';tip.hidden=true;tip.setAttribute('role','tooltip');
+document.body.append(tip);
+let source;
+function hideTip(){
+  source?.removeAttribute('aria-describedby');source=null;tip.hidden=true;
+}
+function quickCard(id){
+  const p=state.players.find(x=>x.id===id);if(!p)return '';
+  const period=league.periods.at(-1),r=standings(period).find(x=>x.id===id);
+  return `<b>${escape(p.name)}</b> ${badge(equipped.get(id))}<p>${escape(period.name)} · ${r?r.games+'전 '+r.wins+'승 '+(r.games-r.wins)+'패':'기록 없음'}</p>
+    ${p.stats.filter(s=>!s.disabled).map(s=>{
+      const row=period.rows.get(id+'/'+s.lane);
+      return `<div class="mini-line">${laneName(s.lane)} <b>${escape(laneRating(p,s))}</b> ${row?Math.round(row.wins*100/row.games)+'%':'—'}</div>`;
+    }).join('')}${compactMost3(p)}`;
+}
+function reveal(el){
+  hideTip();
+  if(!el)return;
+  if(el.dataset.mini)tip.innerHTML=quickCard(el.dataset.mini);
+  else tip.textContent=el.dataset.tip;
+  if(!tip.textContent)return;
+  source=el;el.setAttribute('aria-describedby',tip.id);tip.hidden=false;
+  const rect=el.getBoundingClientRect(),w=tip.offsetWidth,h=tip.offsetHeight;
+  tip.style.left=Math.max(8,Math.min(innerWidth-w-8,rect.left+rect.width/2-w/2))+'px';
+  tip.style.top=Math.max(8,rect.top>h+14?rect.top-h-8:Math.min(innerHeight-h-8,rect.bottom+8))+'px';
+}
+const hintTarget=e=>e.target.closest?.('[data-tip],[data-mini]');
+document.addEventListener('pointerover',e=>{if(e.pointerType==='mouse'&&hintTarget(e)!==source)reveal(hintTarget(e))});
+document.addEventListener('pointerout',e=>{if(e.pointerType==='mouse'&&source&&!source.contains(e.relatedTarget))hideTip()});
+document.addEventListener('focusin',e=>reveal(hintTarget(e)||e.target.querySelector?.('.fighter[data-mini]')));
+document.addEventListener('focusout',hideTip);
+document.addEventListener('click',e=>{
+  const el=hintTarget(e);
+  if(el&&!el.closest('[data-action]'))reveal(el);
+  else hideTip();
+},true);
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape')hideTip();
+  if(['Enter',' '].includes(e.key)&&hintTarget(e)?.matches('svg *')){e.preventDefault();reveal(hintTarget(e))}
+});
+window.addEventListener('scroll',hideTip,true);
+let longPress,heldPointer=false;
+document.addEventListener('pointerdown',e=>{
+  clearTimeout(longPress);heldPointer=false;
+  const mini=e.target.closest('[data-mini]');
+  if(!mini||e.pointerType==='mouse')return;
+  longPress=setTimeout(()=>{heldPointer=true;reveal(mini)},450);
+});
+for(const event of ['pointerup','pointercancel','pointermove'])document.addEventListener(event,()=>clearTimeout(longPress));
+document.addEventListener('click',e=>{
+  if(!heldPointer)return;
+  heldPointer=false;e.preventDefault();e.stopImmediatePropagation();reveal(hintTarget(e));
+},true);
+window.addEventListener('resize',hideTip);
+
+function filterHonors(){
+  const read=id=>root.querySelector('#'+id)?.value||'';
   const clean=s=>s.toLowerCase().replaceAll(' ','');
+  const stage=read('atlas-stage'),grade=read('award-grade'),status=read('award-state');
   for(const tile of root.querySelectorAll('.atlas .evo-tile')){
     const t=tracks.get(tile.dataset.value);
-    tile.hidden=!clean(t.label+t.champ+t.stages.at(-1).name).includes(clean(event.target.value));
+    tile.hidden=!!(stage&&tile.dataset.stage!==stage)||!clean(t.label+t.champ+t.stages.at(-1).name).includes(clean(read('atlas-search')));
   }
+  for(const card of root.querySelectorAll('.honor-card')){
+    const d=card.dataset;
+    card.hidden=!!((status==='custom'?d.custom!=='1':status&&status!==d.owned)||(grade&&grade!==d.rank)||
+      !clean(card.querySelector('strong').textContent).includes(clean(read('award-query'))));
+  }
+  const list=root.querySelector('.honors .atlas,.honors .honor-list');
+  if(list){
+    list.scrollTop=0;
+    const empty=list.parentElement.querySelector('.filter-empty');
+    if(!list.querySelector(':scope > :not([hidden])')){
+      if(!empty)list.insertAdjacentHTML('afterend','<p class="filter-empty note">조건에 맞는 칭호가 없어요.</p>');
+    }else empty?.remove();
+  }
+}
+for(const event of ['input','change'])document.addEventListener(event,e=>{if(e.target.closest('.ui-filters'))filterHonors()});
+document.addEventListener('click',e=>{
+  for(const menu of document.querySelectorAll('.match-menu[open]'))if(!menu.contains(e.target)||e.target.closest('button'))menu.open=false;
 });
 function myTitles(){
   const id=ownProfile()?.id;
@@ -175,7 +252,7 @@ async function titleAction(a,id,value){
   toast('칭호를 지급했어요.');
 }
 let ratingCorrections=[],correctionVersion=0;
-function resetLeague(){recordQuery='';if(modal.querySelector('#record-memo,.share-card'))modal.close();resetHonors();if(modal.classList.contains('scan-dialog'))modal.close();correctionVersion++;ratingCorrections=[];directoryId='';homeSeason='';archivedView=false;setting='general';statTab='league';optionsOpen=false;openedDates.clear();view={};day='';closedDays.clear();weight='auto';historyPeriod='';picks=null;}
+function resetLeague(){profilePeriod='';profileLane='';profileTab='overview';recordTabs.clear();recordQuery='';if(modal.querySelector('#record-memo,.share-card'))modal.close();resetHonors();if(modal.classList.contains('scan-dialog'))modal.close();correctionVersion++;ratingCorrections=[];directoryId='';homeSeason='';archivedView=false;setting='general';statTab='league';optionsOpen=false;openedDates.clear();view={};day='';closedDays.clear();weight='auto';historyPeriod='';picks=null;}
 function weighted(players){return rated(players,league.periods.at(-1),weight);}
 function filteredRecords(){return league.periods[historyPeriod]?.records||state.matches;}
 function pointChange(m,id){
@@ -231,7 +308,15 @@ function placementControls(){
   return `<section class="panel placement-controls ${placementExpanded?'is-expanded':'is-collapsed'}" aria-label="멤버별 팀과 라인 고정"><div class="placement-heading"><h2><button class="placement-toggle" type="button" data-action="toggle-placement" aria-expanded="${placementExpanded}" aria-controls="placement-options" aria-label="배치 고정 ${placementExpanded?'접기':'펼치기'}"><span>배치 고정</span><span class="placement-overview">${players.length}명 선택 · ${fixed}명 고정</span>${icon('down','small')}</button></h2>${btn('조건 초기화','reset-placement','ghost compact')}</div><div id="placement-options" ${placementExpanded?'':'hidden'}><p class="placement-description">정한 자리만 고정하고 나머지는 자동 편성해요.</p>${players.length?`<div class="placement-grid">${[players.slice(0,5),players.slice(5,10)].filter(ps=>ps.length).map(ps=>`<div class="placement-column"><div class="placement-columns-heading" aria-hidden="true"><span>멤버</span><span>팀</span><span>라인</span><span></span></div>${ps.map(row).join('')}</div>`).join('')}</div>`:'<p class="placement-empty">아래 참가 명단에서 멤버를 선택해주세요.</p>'}<p class="placement-footnote">색상이 있는 항목은 고정 · 연필 버튼에서 라인·티어 수정 · 이번 편성에만 적용</p></div></section>`;
 }
 function editArrangement(change){try{const old=results[resultIndex],next=change(old);(undoStacks[resultIndex]??=[]).push(clone(old));results[resultIndex]=next;selectedSwap=null;arrangementIssue='';arrangementMissingId=null;render();toast('배치를 변경하고 라인별 전력을 다시 계산했어요.');}catch(error){arrangementIssue=error.message;arrangementMissingId=error.playerId||null;render();toast(error.message);}}
+let previousPage='';
 function render(){
+  hideTip();
+  const context=JSON.stringify([groupId,user?.uid,ownProfile()?.id,route,statTab,profileTab,honorFilter]);
+  const samePage=previousPage===context;
+  previousPage=context;
+  const retained=samePage?[...root.querySelectorAll('.ui-filters input,.ui-filters select,#season-search')].map(el=>[el.id,el.value]):[];
+  const scrollAreas=['.honor-list','.atlas','.ladder>div','.scan-grid'];
+  const locations=samePage?scrollAreas.map(sel=>root.querySelector(sel)?.scrollTop||0):[];
   league=computeLeague(state.matches,state.seasonEvents,ratingCorrections);
   updateHonors();
   matchStats=buildMatchStats(state.matches,state.players);
@@ -254,11 +339,18 @@ function render(){
   <main class="desk" id="main-content">
   ${rooms.length>1?`<nav class="rooms" aria-label="방 바로가기">${rooms.map(g=>`<button aria-pressed="${groupId===g.id}" data-action="open-group" data-id="${escape(g.id)}">${g.id===defaultGroupId?'★ ':''}${escape(g.name)}</button>`).join('')}</nav>`:''}
   ${cloudError?`<div class="error-box">${escape(cloudError)} ${btn('다시 연결','retry-cloud','compact')}</div>`:''}
+  ${groupId&&!cloudError&&(!loaded.has('players')||!loaded.has('matches'))?'<div role="status" class="notice loading-status">모임 기록을 불러오고 있어요…</div>':''}
   ${pages[route]()}</main>
   <nav class="dock" aria-label="모바일 메뉴">${navigation(true)}<button data-action="more-menu">${icon('settings')}더보기</button></nav>`;
   const list=root.querySelector('#roster');
   if(list&&!search)list.scrollTop=firstVisible;
   if(pairOpen)root.querySelector('.fold')?.setAttribute('open','');
+  for(const [id,value] of retained){
+    const field=root.querySelector('#'+id);
+    if(field){field.value=value;if(id==='season-search')field.dispatchEvent(new Event('input',{bubbles:true}))}
+  }
+  if(retained.length)filterHonors();
+  locations.forEach((v,i)=>{const node=root.querySelector(scrollAreas[i]);if(node)node.scrollTop=v});
 
 }
 function headline(label,actions=''){return `<div class="headline"><h1>${label}</h1>${actions}</div>`;}
@@ -269,10 +361,15 @@ function homePage(){
   const rate=p=>p?Math.round(p.wins*1000/p.games)/10+'%':'—';
   const mine=me?records.filter(m=>matchEntries(m).some(e=>e.player.id===me.id)):[];
   const won=m=>m[m.result].some(e=>e.player.id===me?.id);
+  const today=state.matches.filter(m=>!isDeletedMatch(m)&&dayKey(m.createdAt)===historyToday);
+  const waiting=state.matches.filter(m=>!m.result&&!isDeletedMatch(m)).sort((a,b)=>b.createdAt-a.createdAt);
+  const earned=achievements.get(me?.id),keys=new Set([...earned?.keys||[],...state.titleBooks?.find(b=>b.id===me?.id)?.keys||[]]);
+  const recentAwards=[...earned?.stamps||[]].sort((a,b)=>b[1].order-a[1].order).slice(0,3);
   return `<div class="headline"><h1>${escape(state.name)}</h1>
     <select id="home-period" aria-label="홈 시즌">${league.periods.map((s,i)=>`<option value="${i}" ${season===s?'selected':''}>${escape(s.name)}</option>`).join('')}</select>
     <a class="btn primary" href="#team">팀 편성하기</a></div>
-    <div class="summary-line panel"><div>멤버<b>${playerList().length}명</b></div><div>시즌 경기<b>${records.length}경기</b></div><div>내 승률<b>${rate(personal)}</b></div></div>
+    <div class="summary-line panel four"><div>멤버<b>${playerList().length}명</b></div><div>시즌 경기<b>${records.length}경기</b></div><div>오늘 경기<b>${today.length}경기</b></div><div>내 승률<b>${rate(personal)}</b></div></div>
+    ${waiting.length?btn('결과 대기 '+waiting.length+'경기 · 최근 경기 열기 ›','open-record','compact ghost pending-link',`data-id="${escape(waiting[0].id)}"`):''}
     <div class="split"><section class="panel"><h2 class="cap">최근 경기<a href="#history">전체 기록 ›</a></h2>
     ${records.slice(0,6).map(m=>{
       const e=matchEntries(m).find(e=>e.player.id===me?.id),c=e&&championById.get(m.championPicks?.[me.id]);
@@ -283,7 +380,11 @@ function homePage(){
     <section class="panel"><h2 class="cap">내 전적<a href="#my">내 프로필 ›</a></h2>
     ${me?`<div class="identity">${portrait(me)}<b>${escape(me.name)}</b><span>${personal?personal.wins+'승 '+(personal.games-personal.wins)+'패':'기록 없음'}</span>
     <div class="form-run">${mine.slice(0,10).map(m=>won(m)?'<i>승</i>':'<i class="loss">패</i>').join('')}</div></div>
-    ${laneTable(me,season,true)}`:'<p class="empty-mini"><a href="#my">프로필을 연결하고 내 전적 보기 ›</a></p>'}</section></div>`;
+    ${laneTable(me,season,true)}`:'<p class="empty-mini"><a href="#my">프로필을 연결하고 내 전적 보기 ›</a></p>'}</section></div>
+    <div class="split home-more"><section class="panel panel-pad"><h2>오늘의 내전 결산</h2>
+    <p>블루 ${today.filter(m=>m.result==='blue').length}승　레드 ${today.filter(m=>m.result==='red').length}승　결과 대기 ${today.filter(m=>!m.result).length}경기</p>${dayButton(today,historyToday)}
+    ${recentAwards.length?`<h3>최근 달성한 칭호</h3>${recentAwards.map(([key])=>badge(describe(key,league.periods))).join(' ')}`:''}</section>
+    ${me?`<section class="panel panel-pad">${growth('all',earned,keys,me.id)||'다음 진화를 기다리고 있어요.'}</section>`:''}</div>`;
 }
 function escChampion(c){return `<img src="${championImage(c.id)}" width="25" height="25" alt=""> ${escape(c.name)}`;}
 function teamPage(){
@@ -334,7 +435,7 @@ function rosterTable(players,team){
   return `<table class="sheet directory"><thead><tr>${team?'<th></th>':''}<th>닉네임</th>${LANES.map(l=>`<th>${l.id==='support'?'서폿':l.name}</th>`).join('')}</tr></thead>
   <tbody>${players.map(p=>`<tr class="${(team?selected.has(p.id):directoryId===p.id)?'chosen':''}">
   ${team?`<td><input type="checkbox" data-select="${escape(p.id)}" aria-label="${escape(p.name)} 참가 선택" ${selected.has(p.id)?'checked':''}></td>`:''}
-  <td><button data-action="${team?'edit-player':'inspect'}" data-id="${escape(p.id)}" title="${escape(p.name)}">${escape(p.name)}</button></td>
+  <td><button data-action="${team?'edit-player':'inspect'}" data-id="${escape(p.id)}" data-mini="${escape(p.id)}">${escape(p.name)}</button></td>
   ${LANES.map(l=>{
     const s=p.stats.find(x=>x.lane===l.id);
     if(s?.disabled)return `<td title="${escape(tierLabel(s))} · 편성 제외"><span class="lane-off">꺼짐</span></td>`;
@@ -346,7 +447,7 @@ function roster(){
   return rosterTable(filtered,true);
 }
 function resultSection(){const r=results[resultIndex];return `<section class="result-section ${formationView}" id="results"><div class="result-heading"><div class="result-tabs">${results.map((_,i)=>`<button class="result-tab ${i===resultIndex?'active':''}" data-action="result" data-index="${i}" aria-pressed="${i===resultIndex}">조합 ${i+1}${r.rematch?' · 재편성':i===0?' · 추천':''}</button>`).join('')}</div>${segments('formation-view',[['brief','간략 보기'],['full','상세 보기']],formationView)}</div><div class="panel">
-  ${r.rematch?'<p class="rematch-note">기존 팀원과 라인을 불러왔어요. 점수는 현재 티어 기준이며 챔피언 0/10명 · 승패 미입력이에요. 경기 확정 시 새 기록으로 저장돼요.</p>':''}<div class="arrangement-toolbar"><span class="note">${selectedSwap?escape([...r.blue,...r.red].find(e=>e.player.id===selectedSwap)?.player.name)+' 선택 중':formationView==='brief'?'내전 티어 · 두 명을 눌러 교환':'등록 → 내전 · 두 명을 눌러 교환'}</span>${selectedSwap?btn('선택 취소','cancel-swap','ghost compact'):''}${btn('되돌리기','undo-arrangement','ghost compact',undoStacks[resultIndex]?.length?'':'disabled')}${btn(optimizeOnly?'라인 최적화 중…':'라인 최적화','optimize-lanes','ghost compact',optimizeOnly?'disabled':'')}</div>${arrangementIssue?`<div class="arrangement-error" role="alert">${escape(arrangementIssue)}${arrangementMissingId&&canEdit(state.players.find(p=>p.id===arrangementMissingId))?btn('멤버 라인·티어 수정','edit-player','compact ghost',`data-id="${arrangementMissingId}"`):''}</div>`:''}
+  ${r.rematch?'<p class="rematch-note">기존 팀원과 라인을 불러왔어요. 점수는 현재 티어 기준이며 챔피언 0/10명 · 승패 미입력이에요. 경기 확정 시 새 기록으로 저장돼요.</p>':''}<div class="arrangement-toolbar"><span class="note">${selectedSwap?escape([...r.blue,...r.red].find(e=>e.player.id===selectedSwap)?.player.name)+' 선택 중':formationView==='brief'?'내전 티어 · 두 명을 눌러 교환 · 이름 길게 눌러 전적':'등록 → 내전 · 두 명을 눌러 교환 · 이름 길게 눌러 전적'}</span>${selectedSwap?btn('선택 취소','cancel-swap','ghost compact'):''}${btn('되돌리기','undo-arrangement','ghost compact',undoStacks[resultIndex]?.length?'':'disabled')}${btn(optimizeOnly?'라인 최적화 중…':'라인 최적화','optimize-lanes','ghost compact',optimizeOnly?'disabled':'')}</div>${arrangementIssue?`<div class="arrangement-error" role="alert">${escape(arrangementIssue)}${arrangementMissingId&&canEdit(state.players.find(p=>p.id===arrangementMissingId))?btn('멤버 라인·티어 수정','edit-player','compact ghost',`data-id="${arrangementMissingId}"`):''}</div>`:''}
   ${forecast(r,league.periods.at(-1),weight!==0)}
   <div class="matchup"><div class="scoreline"><b>블루팀 ${r.metrics.blueTotal.toLocaleString()}</b><small>${r.metrics.totalGap}점 차이</small><b>레드팀 ${r.metrics.redTotal.toLocaleString()}</b></div>
   ${LANES.map((l,i)=>`<div class="versus">${slot(r.blue[i],i,'blue')}<button class="swap-mid" data-action="swap-lane" data-index="${i}" title="${l.name} 양 팀 교환" aria-label="${l.name} 양 팀 교환">${i===3?'ADC':l.short}${laneDifference(r,i)}${icon('swap','small')}</button>${slot(r.red[i],i,'red')}</div>`).join('')}</div>
@@ -357,12 +458,12 @@ function laneDifference(r,i){
   return `<strong class="${d>0?'sky':d<0?'rose':''}" title="${d? (d>0?'블루':'레드')+'팀 '+Math.abs(d)+'점 우세':'동점'}">${text}</strong>`;
 }
 function slot(p,i,color){
-  const s=p.stat,id=p.player.id,current=laneRating(p.player,s),lock=teamLocks[id]||locks[id];
+  const s=p.stat,id=p.player.id,current=laneRating(p.player,s),lock=teamLocks[id]||locks[id]||free?.sides[id]||free?.lanes[id];
   const season=league.periods.at(-1),record=season.rows.get(id+'/'+s.lane);
   const rate=record?Math.round(100*record.wins/record.games)+'%':'기록 없음';
   const full=formationView==='full';
   return `<button class="battle-slot ${color}" data-action="select-swap" data-id="${escape(id)}" aria-pressed="${selectedSwap===id}" aria-label="${escape(p.player.name)} ${color==='blue'?'블루':'레드'} ${LANES[i].name} 교환 선택">
-    <span class="fighter" title="${escape(p.player.name)}">${badge(equipped.get(p.player.id))}<b>${free?.captains[color]===id?'★ ':''}${escape(p.player.name)}</b>${lock?'<small>고정</small>':''}</span>
+    <span class="fighter" data-mini="${escape(id)}">${badge(equipped.get(p.player.id))}<b>${free?.captains[color]===id?'★ ':''}${escape(p.player.name)}</b>${lock?'<small aria-label="고정">🔒</small>':''}</span>
     ${full?compactMost3(p.player):''}
     <span class="slot-tier" title="내전 ${escape(current)}">${full?`<small title="등록 ${escape(tierLabel(s))}">${shorthand(tierLabel(s))} → </small>`:''}${shorthand(current)}
       ${full?`<small class="slot-rate" title="시즌 ${laneName(s.lane)} 승률 · ${record?.games||0}전">${record?'승률 '+rate:rate}</small>`:''}</span>
@@ -395,11 +496,87 @@ function membersPage(){return `${headline('멤버 관리 <em>'+playerList().leng
   ${segments('directory-tab',[['active','활성 멤버'],['archive','보관함']],archivedView?'archive':'active')}<div class="page-toolbar"><label class="search-box">${icon('search')}<input id="member-search" placeholder="멤버 이름 검색" type="search" value="${escape(search)}" aria-label="멤버 이름 검색"/></label><select id="lane-filter" aria-label="등록 라인 필터"><option value="all">모든 라인</option>${LANES.map(l=>`<option value="${l.id}" ${laneFilter===l.id?'selected':''}>${l.name}</option>`).join('')}</select>${btn(showRegistered?'등록 티어 ⇄':'내전 티어 ⇄','toggle-tier','compact ghost')}</div>
   <div id="member-cards" class="split">${directoryBody()}</div>`;}
 
-function myPage(){const p=ownProfile();return `${headline('내 프로필')}${!groupId?`<div class="notice">현재는 체험 모드예요. 로그인하고 모임에 참여하면 본인 프로필을 연결할 수 있어요.</div><label class="field">체험할 프로필<select id="demo-profile">${playerList().map(x=>`<option value="${x.id}" ${p?.id===x.id?'selected':''}>${escape(x.name)}</option>`).join('')}</select></label>`:''}${p?`<div class="profile-hero">${avatar(p,4)}<div><h2>${escape(p.name)} ${badge(equipped.get(p.id))}</h2><p>${groupId?'내 계정과 연결된 프로필':'예시 프로필'} · ${date(p.updatedAt)} 수정</p></div>${btn(`${icon('edit','small')} 내 스탯 수정`,'edit-player','primary',`data-id="${p.id}"`)}</div><div class="split"><section class="panel"><h2 class="cap">라인별 티어</h2>${laneTable(p)}</section><section class="panel">${most3Markup(p)}</section></div>${myTitles()}`:`<section class="panel panel-pad"><div class="empty-state">${icon('user')}<h3>아직 연결된 프로필이 없어요.</h3><p>기존 명단에서 본인을 찾아 연결을 요청하거나 새 프로필을 등록해주세요.</p>${btn('내 프로필 직접 등록','add-self','primary')}</div><h3>기존 명단에서 찾기</h3>${playerList().filter(x=>!x.ownerUid).map(x=>`<div class="claim-row"><span>${escape(x.name)}</span>${claims.some(c=>c.uid===user?.uid&&c.status==='pending')?'<span class="muted small">운영자 확인 대기 중</span>':btn('본인 연결 요청','claim','compact',`data-id="${x.id}"`)}</div>`).join('')||'<p class="note">연결 가능한 프로필이 없어요.</p>'}</section>`}`;}
+let profileTab='overview',profileLane='',profilePeriod='',simpleHistory=false;
+function profileContent(p){
+  const period=league.periods[profilePeriod]||league.periods.at(-1);
+  const row=standings(period).find(r=>r.id===p.id);
+  const games=period.records.filter(m=>m.result&&matchEntries(m).some(e=>e.player.id===p.id)).reverse();
+  const stats=row?`${row.games}전 · ${row.wins}승 ${row.games-row.wins}패 · 승률 ${Math.round(row.wins*100/row.games)}%`:'시즌 기록 없음';
+  const recent=games.slice(0,10).map(m=>{
+    const won=m[m.result].some(e=>e.player.id===p.id);
+    return `<button class="${won?'sky':'rose'}" data-action="open-record" data-id="${escape(m.id)}" data-tip="${dayKey(m.createdAt)} · 경기 보기">${won?'승':'패'}</button>`;
+  }).join('');
+  const tabs=segments('profile-tab',[['overview','종합 정보'],['skill','실력 분석'],['champ','챔피언'],['titles','칭호']],profileTab);
+  const select=`<select aria-label="프로필 시즌" id="profile-period">${league.periods.map((s,i)=>`<option value="${i}" ${s===period?'selected':''}>${escape(s.name)}</option>`).join('')}</select>`;
+  if(profileTab==='titles')return tabs+myTitles();
+  const style=row?analyze(period,p.id,'',p).style:'표본 부족';
+  return `<div class="profile-stats">${select}<b>${stats}</b><span data-tip="${escape(styleNote(style))}" tabindex="0">${style} ⓘ</span></div>
+    ${showcase(pinsFor(p.id),league.periods,p.id,true)}
+    ${tabs}
+    ${profileTab==='overview'?`<div class="split"><section class="panel"><h2 class="cap">라인별 티어</h2>${laneTable(p,period)}</section>
+    <section class="panel"><h2 class="cap">최근 경기 <small>최신순</small></h2><div class="recent-buttons">${recent||'기록 없음'}</div>${most3Markup(p)}</section></div>`:
+    `<section class="panel panel-pad league self-card">${profileTab==='champ'?most3Markup(p):''}${playerCard(period,p,profileLane,p,false,profileTab,true)}</section>`}`;
+}
+function seasonOverview(){
+  const period=league.periods[view.season]||league.periods.at(-1);
+  const list=standings(period,view.lane);
+  const rows=list.map(p=>`<button class="season-person" data-action="personal-record" data-id="${escape(p.id)}"><strong>${escape(p.name)}</strong><span>${laneName(p.lanes[0].lane)}</span><span>${p.wins}승 ${p.games-p.wins}패</span><b class="sky">${Math.round(100*p.wins/p.games)}% ›</b></button>`).join('');
+  return `<section class="panel panel-pad league"><div class="league-row">
+    <select id="league-period" aria-label="시즌 선택">${league.periods.map((s,i)=>`<option value="${i}" ${period===s?'selected':''}>${escape(s.name)}</option>`).join('')}</select>
+    <select id="league-lane" aria-label="라인 선택"><option value="">전체 라인</option>${LANES.map(l=>`<option value="${l.id}" ${view.lane===l.id?'selected':''}>${l.name}</option>`).join('')}</select>
+    <input type="search" id="season-search" placeholder="멤버 검색" aria-label="시즌 멤버 검색"></div>
+    <h2>${escape(period.name)} · ${period.records.filter(m=>m.result).length}경기 · ${list.length}명</h2>
+    <div class="season-person note"><span>멤버</span><span>주라인</span><span>전적</span><span>승률</span></div>${rows||'기록 없음'}</section>`;
+}
+function myPage(){const p=ownProfile();return `${headline('내 프로필')}${!groupId?`<div class="notice">현재는 체험 모드예요. 로그인하고 모임에 참여하면 본인 프로필을 연결할 수 있어요.</div><label class="field">체험할 프로필<select id="demo-profile">${playerList().map(x=>`<option value="${x.id}" ${p?.id===x.id?'selected':''}>${escape(x.name)}</option>`).join('')}</select></label>`:''}${p?`<div class="profile-hero">${avatar(p,4)}<div><h2>${escape(p.name)} ${badge(equipped.get(p.id))}</h2><p>${groupId?'내 계정과 연결된 프로필':'예시 프로필'} · ${date(p.updatedAt)} 수정</p></div>${btn(`${icon('edit','small')} 내 스탯 수정`,'edit-player','primary',`data-id="${p.id}"`)}</div>${profileContent(p)}`:`<section class="panel panel-pad"><div class="empty-state">${icon('user')}<h3>아직 연결된 프로필이 없어요.</h3><p>기존 명단에서 본인을 찾아 연결을 요청하거나 새 프로필을 등록해주세요.</p>${btn('내 프로필 직접 등록','add-self','primary')}</div><h3>기존 명단에서 찾기</h3>${playerList().filter(x=>!x.ownerUid).map(x=>`<div class="claim-row"><span>${escape(x.name)}</span>${claims.some(c=>c.uid===user?.uid&&c.status==='pending')?'<span class="muted small">운영자 확인 대기 중</span>':btn('본인 연결 요청','claim','compact',`data-id="${x.id}"`)}</div>`).join('')||'<p class="note">연결 가능한 프로필이 없어요.</p>'}</section>`}`;}
 function recordedChampion(m,entry){const id=m.championPicks?.[entry.player.id],champion=championById.get(id);const content=champion?`<img src="${championImage(id)}" alt="" loading="lazy"/><span>${escape(champion.name)}</span>`:'<span>챔피언 미기록</span>';return isAdmin()&&!isDeletedMatch(m)?`<button class="played-champion ${champion?'':'unrecorded'}" data-action="match-champions" data-id="${escape(m.id)}" data-player="${escape(entry.player.id)}" aria-label="${escape(entry.player.name)} 플레이 챔피언 ${champion?escape(champion.name):'선택'}">${content}</button>`:`<span class="played-champion ${champion?'':'unrecorded'}">${content}</span>`;}
-function historyPage(){const all=[...state.matches].sort((a,b)=>b.createdAt-a.createdAt),matches=all.filter(m=>!isDeletedMatch(m)&&matchesQuery(m,recordQuery)&&(!day||dayKey(m.createdAt)===day)&&(historyPeriod===''||filteredRecords().includes(m))),deleted=all.filter(isDeletedMatch),numbers=new Map(all.map((m,i)=>[m.id,all.length-i]));return `${headline('경기 기록')}<div class="history-view-tabs" role="tablist" aria-label="경기 기록 보기">${[['matches','경기 목록'],['deleted',`삭제한 기록 ${deleted.length}`]].map(([value,label])=>`<button id="history-tab-${value}" role="tab" aria-selected="${historyView===value}" aria-controls="history-${value}" data-action="history-view" data-value="${value}" class="${historyView===value?'active':''}">${label}</button>`).join('')}</div><section id="history-${historyView}" role="tabpanel" aria-labelledby="history-tab-${historyView}">${historyView==='matches'?`<div class="league league-row"><form id="match-search"><input type="search" name="query" placeholder="멤버 · 챔피언 · 메모" aria-label="경기 검색" value="${escape(recordQuery)}"><button class="btn compact ghost" type="submit">검색</button>${recordQuery?btn('해제','clear-query','compact ghost'):''}</form><select id="record-period" aria-label="기록 시즌"><option value="">전체 시즌</option>${league.periods.map((s,i)=>`<option value="${i}" ${String(i)===historyPeriod?'selected':''}>${escape(s.name)}</option>`).join('')}</select>${historyView==='matches'?`<input type="date" id="record-day" aria-label="경기 날짜" value="${escape(day)}">${btn('전체 날짜','clear-day','compact ghost')}`:''}</div>`:''}
-  ${historyView==='deleted'?deletedHistoryPage(deleted,numbers):`<div class="count-strip"><div>전체 경기 <strong>${matches.length}</strong></div><div>결과 입력 <strong>${matches.filter(m=>['blue','red'].includes(m.result)).length}</strong></div></div>${matches.length?dateList(matches,m=>historyCard(m,numbers.get(m.id)),closedDays,openedDates,historyToday,daily):recordQuery||day||historyPeriod!==''?'<p>조건에 맞는 경기가 없어요.</p>':`<section class="panel empty-state">${icon('history')}<h3>${deleted.length?'표시할 경기 기록이 없어요.':'첫 번째 내전을 기다리고 있어요.'}</h3><p>${deleted.length?'삭제한 기록 탭에서 경기 기록을 복원할 수 있어요.':'팀을 편성한 뒤 ‘경기 확정’을 누르면 이곳에 저장돼요.'}</p>${deleted.length?btn('삭제한 기록 보기','history-view','ghost','data-value="deleted"'):'<a href="#team" class="btn primary">팀 편성하기</a>'}</section>`}`}</section>`;}
-function historyCard(m,number){const deleted=isDeletedMatch(m),expanded=expandedMatches.has(m.id);return `<article class="panel history-card ${deleted?'deleted-match':''}" data-match-id="${escape(m.id)}"><button type="button" class="history-toggle" data-action="toggle-match" data-id="${escape(m.id)}" aria-expanded="${expanded}" aria-controls="match-details-${escape(m.id)}" aria-describedby="match-summary-${escape(m.id)}" aria-label="내전 ${number} 상세 ${expanded?'접기':'보기'}"><span class="history-head"><span><strong>내전 ${number}</strong> <span class="muted">· ${date(m.createdAt)}</span></span><span class="history-badges">${deleted?'<span class="deleted-badge">삭제됨</span>':''}<span class="history-disclosure">${expanded?'접기':'상세 보기'} ${icon('down','small')}</span></span></span><span class="history-compact-teams" id="match-summary-${escape(m.id)}">${['blue','red'].map(color=>`<span class="history-compact-team ${color}"><span class="history-team-outcome">${color==='blue'?'블루':'레드'}<span class="history-outcome ${m.result===color?'win':m.result?'loss':'pending'}">${m.result?(m.result===color?'승리':'패배'):'결과 대기'}</span></span><span class="history-compact-names">${m[color].map(e=>escape(e.player.name)).join(' · ')}</span></span>`).join('')}</span></button><div class="history-details" id="match-details-${escape(m.id)}" ${expanded?'':'hidden'}><div class="history-lineups">${['blue','red'].map(color=>`<div class="history-side ${color}"><h3>${color==='blue'?'BLUE TEAM':'RED TEAM'}</h3>${m[color].map((p,j)=>`<div class="history-player with-champion"><span class="muted history-lane">${LANES[j].name}</span><div class="history-identity"><span>${m.metrics.captains?.[color]===p.player.id?'★ ':''}${escape(p.player.name)} ${pointChange(m,p.player.id)}</span>${recordedChampion(m,p)}</div>${tier(p.stat)}</div>`).join('')}</div>`).join('')}</div>${expanded?scoreDetails(m,league)+summary(m):''}${expanded&&m.memo?`<p class="record-note">${escape(m.memo)}</p>`:''}<div class="history-actions">${!deleted&&expanded?btn('공유 이미지','share-card','compact ghost',`data-id="${escape(m.id)}"`)+(isAdmin()?btn('경기 메모','memo','compact ghost',`data-id="${escape(m.id)}"`):''):''}<span class="note history-pick-count">챔피언 ${matchEntries(m).filter(p=>championById.has(m.championPicks?.[p.player.id])).length}/10명 · 전력 차이 ${m.metrics.totalGap.toLocaleString()}점</span>${deleted?(isAdmin()?btn('경기 기록 복원','restore-match','compact primary',`data-id="${escape(m.id)}"`)+btn('영구 삭제','purge-match','compact ghost danger',`data-id="${escape(m.id)}"`):'<span class="note">운영자가 경기 기록을 복원할 수 있어요.</span>'):`${isAdmin()?btn('이 팀으로 다시 편성','reuse-match','compact ghost',`data-id="${escape(m.id)}"`):''}${isAdmin()?btn('자동 분석','scan-match','compact primary',`data-id="${escape(m.id)}"`):''}${isAdmin()?btn('챔피언 기록','match-champions','compact ghost',`data-id="${escape(m.id)}"`):''}${btn(`${icon('copy','small')} 복사`,'copy-match','compact ghost',`data-id="${escape(m.id)}"`)}${isAdmin()?`${btn('블루 승리','set-winner','compact',`data-id="${escape(m.id)}" data-winner="blue"`)}${btn('레드 승리','set-winner','compact',`data-id="${escape(m.id)}" data-winner="red"`)}${m.result?btn('결과 취소','set-winner','compact ghost',`data-id="${escape(m.id)}" data-winner=""`):''}${btn('경기 기록 삭제','delete-match','compact ghost danger',`data-id="${escape(m.id)}"`)}`:''}`}</div></div></article>`;}
+function historyPage(){const all=[...state.matches].sort((a,b)=>b.createdAt-a.createdAt),matches=all.filter(m=>!isDeletedMatch(m)&&matchesQuery(m,recordQuery)&&(!day||dayKey(m.createdAt)===day)&&(historyPeriod===''||filteredRecords().includes(m))),deleted=all.filter(isDeletedMatch),numbers=new Map(all.map((m,i)=>[m.id,all.length-i]));return `${headline('경기 기록')}<div class="history-view-tabs" role="tablist" aria-label="경기 기록 보기">${[['matches','경기 목록'],['deleted',`삭제한 기록 ${deleted.length}`]].map(([value,label])=>`<button id="history-tab-${value}" role="tab" aria-selected="${historyView===value}" aria-controls="history-${value}" data-action="history-view" data-value="${value}" class="${historyView===value?'active':''}">${label}</button>`).join('')}</div><section id="history-${historyView}" role="tabpanel" aria-labelledby="history-tab-${historyView}">${historyView==='matches'?`<div class="league league-row"><form id="match-search"><input type="search" name="query" placeholder="멤버 · 챔피언 · 메모" aria-label="경기 검색" value="${escape(recordQuery)}"><button class="btn compact ghost" type="submit">검색</button>${recordQuery?btn('해제','clear-query','compact ghost'):''}</form><select id="record-period" aria-label="기록 시즌"><option value="">전체 시즌</option>${league.periods.map((s,i)=>`<option value="${i}" ${String(i)===historyPeriod?'selected':''}>${escape(s.name)}</option>`).join('')}</select>${historyView==='matches'?`<input type="date" id="record-day" aria-label="경기 날짜" value="${escape(day)}">${btn('전체 날짜','clear-day','compact ghost')}${btn(simpleHistory?'챔피언 표시':'이름만 보기','simple-history','compact ghost')}`:''}</div>`:''}
+  ${historyView==='deleted'?deletedHistoryPage(deleted,numbers):`<div class="count-strip"><div>전체 경기 <strong>${matches.length}</strong></div><div>결과 입력 <strong>${matches.filter(m=>['blue','red'].includes(m.result)).length}</strong></div></div>${matches.length?dateList(matches,m=>historyCard(m,numbers.get(m.id)),closedDays,openedDates,historyToday,dayButton):recordQuery||day||historyPeriod!==''?'<p>조건에 맞는 경기가 없어요.</p>':`<section class="panel empty-state">${icon('history')}<h3>${deleted.length?'표시할 경기 기록이 없어요.':'첫 번째 내전을 기다리고 있어요.'}</h3><p>${deleted.length?'삭제한 기록 탭에서 경기 기록을 복원할 수 있어요.':'팀을 편성한 뒤 ‘경기 확정’을 누르면 이곳에 저장돼요.'}</p>${deleted.length?btn('삭제한 기록 보기','history-view','ghost','data-value="deleted"'):'<a href="#team" class="btn primary">팀 편성하기</a>'}</section>`}`}</section>`;}
+const recordTabs=new Map();
+function compactTeam(m,color){
+  const won=m.result===color;
+  return `<span class="history-compact-team ${color}"><span class="history-team-outcome">${color==='blue'?'블루':'레드'}<span class="history-outcome ${won?'win':m.result?'loss':'pending'}">${m.result?(won?'승리':'패배'):'대기'}</span></span>
+  <span class="history-compact-names">${m[color].map(({player})=>{
+    const c=championById.get(m.championPicks?.[player.id]);
+    return `<span>${c&&!simpleHistory?`<img loading="lazy" alt="${escape(c.name)}" src="${championImage(c.id)}">`:''}<span data-tip="${escape(player.name)}">${escape(player.name)}</span></span>`;
+  }).join('')}</span></span>`;
+}
+function historyCard(m,number){
+  const deleted=isDeletedMatch(m),expanded=expandedMatches.has(m.id),id=escape(m.id);
+  const rows=ranked(m),time=rows[0]?.time;
+  const tabs=[['result','종합 결과'],...(rows.length?[['lane','맞라인 비교'],['data','상세 통계']]:[]),...(league.details.has(m.id)?[['points','티어 변동']]:[])];
+  const current=tabs.find(([k])=>k===recordTabs.get(m.id))?.[0]||'result';
+  function side(color,i){
+    const p=m[color][i],r=rows[i+(color==='red'?5:0)];
+    return `<div class="duel-side ${color}">${recordedChampion(m,p)}
+      <span><b>${m.metrics.captains?.[color]===p.player.id?'★ ':''}${escape(p.player.name)}</b>
+      <small>${tier(p.stat)} ${pointChange(m,p.player.id)}</small></span>
+      ${r?`<span>${r.k}/${r.d}/${r.assists}<small>${r.award?`<strong>${r.award}</strong> `:''}${r.score}점</small></span>`:''}</div>`;
+  }
+  const act=(label,a,css='ghost',extra='')=>btn(label,a,'compact '+css,`data-id="${id}" ${extra}`);
+  const more=(label,body)=>`<details class="match-menu"><summary>${label} ▾</summary><div>${body}</div></details>`;
+  const admin=isAdmin();
+  const controls=()=>deleted?(admin?act('경기 기록 복원','restore-match','primary')+act('영구 삭제','purge-match','ghost danger'):'운영자가 복원할 수 있어요.'):
+    (admin?act('자동 분석','scan-match','primary')+
+    more(m.result?'결과 수정':'승패 입력',act('블루 승리','set-winner','ghost sky','data-winner="blue"')+act('레드 승리','set-winner','ghost rose','data-winner="red"')+(m.result?act('결과 취소','set-winner','ghost','data-winner=""'):''))+
+    act('다시 편성','reuse-match'):'')+act('공유 이미지','share-card')+
+    more('더보기',act('텍스트 복사','copy-match')+(admin?act('경기 메모','memo')+act('챔피언 기록','match-champions')+act('경기 기록 삭제','delete-match','ghost danger'):''));
+  const body=()=>current==='data'?summary(m,true,true):current==='lane'?compare(rows).replace('<details','<details open'):
+    current==='points'?scoreDetails(m,league).replace('<details','<details open'):
+    `<div class="duels">${LANES.map((l,i)=>`<div class="duel">${side('blue',i)}<b>${l.short}</b>${side('red',i)}</div>`).join('')}</div>
+    <small class="note">챔피언 ${matchEntries(m).filter(p=>championById.has(m.championPicks?.[p.player.id])).length}/10명 · 전력 차이 ${m.metrics.totalGap.toLocaleString()}점</small>
+    ${m.memo?`<p class="record-note">${escape(m.memo)}</p>`:''}`;
+  return `<article class="panel history-card ${deleted?'deleted-match':!m.result?'waiting':''}" data-match-id="${id}">
+    <button type="button" class="history-toggle" data-action="toggle-match" data-id="${id}" aria-expanded="${expanded}" aria-controls="match-details-${id}">
+    <span class="history-head"><span><strong>내전 ${number}</strong> · ${date(m.createdAt)} ${time?' · '+escape(time):''}</span>
+    <span class="history-disclosure">${deleted?'삭제됨 · ':!m.result?'결과 대기 · ':''}${expanded?'접기':'상세 보기'} ${icon('down','small')}</span></span>
+    ${expanded?'':`<span class="history-compact-teams">${compactTeam(m,'blue')}${compactTeam(m,'red')}</span>`}</button>
+    <div class="history-details" id="match-details-${id}" ${expanded?'':'hidden'}>${expanded?`<div class="team-outcomes"><b class="sky">블루 ${m.result?m.result==='blue'?'승리':'패배':''}</b><b class="rose">레드 ${m.result?m.result==='red'?'승리':'패배':''}</b></div>
+    ${tabs.length>1?segments('match-tab',tabs,current):''}${body()}<div class="history-actions">${controls()}</div>`:''}</div></article>`;
+}
+function dayButton(ms,key){
+  return ms.some(m=>m.result)?btn('날짜별 결산','daily-recap','compact ghost',`data-id="${key}"`):'';
+}
 function deletedHistoryPage(matches,numbers){return `<div class="deleted-history-note"><h2>삭제한 경기 <span class="number-badge">${matches.length}</span></h2><p class="note">삭제한 경기는 승률과 모스트 3에 포함되지 않아요. 복원하면 원래 참가자·챔피언·결과가 그대로 돌아오고, 결과가 입력된 경기는 통계에 다시 반영돼요. 영구 삭제한 기록은 복원할 수 없어요.</p></div>${matches.length?dateList(matches,m=>historyCard(m,numbers.get(m.id)),closedDays):day||historyPeriod!==''?'<p>선택한 기간에 경기가 없어요.</p>':`<section class="panel empty-state">${icon('history')}<h3>삭제한 경기 기록이 없어요.</h3><p>경기 기록에서 삭제한 경기는 이곳에서 확인하고 복원할 수 있어요.</p></section>`}`;}
 function showDeleteMatch(id){if(!isAdmin())throw new Error('운영자만 경기 기록을 삭제할 수 있어요.');const m=requireActiveMatch(state.matches.find(m=>m.id===id));pendingMatchDeletion={id,kind:'soft',groupId,uid:user?.uid};showModal('경기 기록을 삭제할까요?',`<p class="modal-description"><strong>${date(m.createdAt)} 경기</strong><br/>${m.result?`${m.result==='blue'?'블루':'레드'} 팀 승리`:'결과 대기'} · 챔피언 ${Object.keys(m.championPicks||{}).length}/10명 기록</p><div class="delete-match-preview">${['blue','red'].map(team=>`<p><strong>${team==='blue'?'블루':'레드'} 팀</strong><br/>${m[team].map(p=>escape(p.player.name)).join(' · ')}</p>`).join('')}</div><p class="delete-match-description">삭제하면 경기 목록과 모든 승률·모스트 3 집계에서 제외돼요. 경기 정보는 보존되며 <strong>‘삭제한 기록’</strong> 탭에서 복원할 수 있어요.</p><div class="inline-error" id="match-error" role="alert"></div>`,`${btn('취소','close-modal','ghost')}${btn('경기 기록 삭제','confirm-delete-match','danger',`data-id="${escape(id)}"`)}`);}
 async function setMatchDeleted(id,deleted){if(!isAdmin())throw new Error('운영자만 경기 기록을 삭제하거나 복원할 수 있어요.');const pending=pendingMatchDeletion,context={groupId,uid:user?.uid};if(deleted&&(!pending||pending.id!==id||pending.kind!=='soft'||pending.groupId!==groupId||pending.uid!==user?.uid))throw new Error('모임이나 계정이 바뀌었어요. 삭제 확인창을 다시 열어주세요.');const m=state.matches.find(m=>m.id===id);if(!m)throw new Error('경기 기록을 찾지 못했어요.');if(groupId)await cloud.setMatchDeleted(id,deleted);else{if(isDeletedMatch(m)!==deleted){m.deleted=deleted;invalidate();addActivity(deleted?'경기 기록 삭제':'경기 기록 복원');persist();}}if(groupId!==context.groupId||user?.uid!==context.uid)return;if(pendingMatchDeletion===pending)pendingMatchDeletion=null;if(matchEditor?.id===id)clearMatchEditor();if(deleted)modal.close();render();toast(deleted?'경기 기록을 삭제했어요. 승률과 모스트 3에서 제외돼요.':'경기 기록을 복원했어요. 결과가 입력된 경기는 통계에도 다시 반영돼요.');}
@@ -431,11 +608,11 @@ async function permanentlyDeleteMatch(id){
   modal.close();render();toast('경기 기록을 영구 삭제했어요. 이 기록은 복원할 수 없어요.');
 }
 
-function statisticsPage(){const stats=buildMatchStats(filteredRecords(),state.players);return `<div class="count-strip stats-overview"><div>결과 입력 <strong>${stats.completedMatches}<small>경기</small></strong></div><div>참가 멤버 <strong>${stats.players.length}<small>명</small></strong></div><div>챔피언 기록 <strong>${stats.championGames}<small>/${stats.participantGames}회</small></strong></div></div><p class="note stats-scope">${groupId?'현재 모임의':'체험 데이터의'} 결과가 입력된 경기만 집계해요. 챔피언 미기록 경기는 사람별 승률에만 포함돼요. 삭제한 경기는 집계에서 제외돼요. 시그니쳐는 플레이 기록에 자동 포함되지 않아요.</p><section class="panel statistics-panel"><div class="statistics-heading"><h2>우리 모임의 내전 전적</h2><div class="filter-tabs stats-tabs" role="group" aria-label="승률 통계 종류">${[['players','사람별'],['champions','챔피언별'],['playerChampions','사람별 챔피언']].map(([value,label])=>`<button class="filter-tab ${statView===value?'active':''}" data-action="stats-view" data-value="${value}" aria-pressed="${statView===value}">${label}</button>`).join('')}</div></div><div class="statistics-controls"><label class="search-box">${icon('search')}<input id="stats-search" type="search" aria-label="승률 통계 검색" placeholder="멤버·챔피언 검색" value="${escape(statSearch)}"/></label>${statView==='playerChampions'?`<label class="stats-filter">멤버<select id="stats-person" aria-label="승률 통계 멤버"><option value="all">모든 멤버</option>${stats.players.sort((a,b)=>a.name.localeCompare(b.name,'ko')).map(p=>`<option value="${escape(p.playerId)}" ${statPerson===p.playerId?'selected':''}>${escape(p.name)}${p.archived?' (보관)':''}</option>`).join('')}</select></label>`:''}<label class="stats-filter">최소 전적<select id="stats-min-games" aria-label="최소 전적">${[1,3,5,10].map(n=>`<option value="${n}" ${statMinGames===n?'selected':''}>${n}전 이상</option>`).join('')}</select></label><label class="stats-filter">정렬<select id="stats-sort" aria-label="통계 정렬"><option value="games" ${statSort==='games'?'selected':''}>전적 많은 순</option><option value="winRate" ${statSort==='winRate'?'selected':''}>승률 높은 순</option></select></label></div><div id="statistics-results">${statisticsRows(stats)}</div></section><p class="note">승률 = 승리 ÷ (승리 + 패배) × 100. 챔피언 전적은 플레이 횟수 기준이며 같은 경기에서 같은 챔피언을 여러 명이 사용하면 각각 집계해요. 보관한 멤버의 전적도 유지돼요.</p>`;}
+function statisticsPage(){const stats=buildMatchStats(filteredRecords(),state.players);return `<div class="count-strip stats-overview"><div>결과 입력 <strong>${stats.completedMatches}<small>경기</small></strong></div><div>참가 멤버 <strong>${stats.players.length}<small>명</small></strong></div><div>챔피언 기록 <strong>${stats.championGames}<small>/${stats.participantGames}회</small></strong></div></div><details class="note stats-scope"><summary>통계 집계 기준</summary>${groupId?'현재 모임의':'체험 데이터의'} 결과가 입력된 경기만 집계해요. 챔피언 미기록 경기는 사람별 승률에만 포함돼요. 삭제한 경기는 집계에서 제외돼요. 시그니쳐는 플레이 기록에 자동 포함되지 않아요.</details><section class="panel statistics-panel"><div class="statistics-heading"><h2>우리 모임의 내전 전적</h2><div class="filter-tabs stats-tabs" role="group" aria-label="승률 통계 종류">${[['players','사람별'],['champions','챔피언별'],['playerChampions','사람별 챔피언']].map(([value,label])=>`<button class="filter-tab ${statView===value?'active':''}" data-action="stats-view" data-value="${value}" aria-pressed="${statView===value}">${label}</button>`).join('')}</div></div><div class="statistics-controls"><label class="search-box">${icon('search')}<input id="stats-search" type="search" aria-label="승률 통계 검색" placeholder="멤버·챔피언 검색" value="${escape(statSearch)}"/></label>${statView==='playerChampions'?`<label class="stats-filter">멤버<select id="stats-person" aria-label="승률 통계 멤버"><option value="all">모든 멤버</option>${stats.players.sort((a,b)=>a.name.localeCompare(b.name,'ko')).map(p=>`<option value="${escape(p.playerId)}" ${statPerson===p.playerId?'selected':''}>${escape(p.name)}${p.archived?' (보관)':''}</option>`).join('')}</select></label>`:''}<label class="stats-filter">최소 전적<select id="stats-min-games" aria-label="최소 전적">${[1,3,5,10].map(n=>`<option value="${n}" ${statMinGames===n?'selected':''}>${n}전 이상</option>`).join('')}</select></label><label class="stats-filter">정렬<select id="stats-sort" aria-label="통계 정렬"><option value="games" ${statSort==='games'?'selected':''}>전적 많은 순</option><option value="winRate" ${statSort==='winRate'?'selected':''}>승률 높은 순</option></select></label></div><div id="statistics-results">${statisticsRows(stats)}</div></section><p class="note">승률 = 승리 ÷ (승리 + 패배) × 100. 챔피언 전적은 플레이 횟수 기준이며 같은 경기에서 같은 챔피언을 여러 명이 사용하면 각각 집계해요. 보관한 멤버의 전적도 유지돼요.</p>`;}
 function statsPage(){
   return `${headline('전적 및 통계')}
-    ${segments('stats-tab',[['league','시즌 전적'],['statistics','승률 통계'],['pairs','듀오 및 라이벌'],['titles','칭호 도감']],statTab)}
-    ${statTab==='titles'?myTitles():statTab==='statistics'?`<div class="league league-row"><select id="record-period" aria-label="기록 시즌"><option value="">전체 시즌</option>${league.periods.map((s,i)=>`<option value="${i}" ${String(i)===historyPeriod?'selected':''}>${escape(s.name)}</option>`).join('')}</select></div>${statisticsPage()}`:leaguePage(league,view,false,statTab==='pairs',state.players)}`;
+    ${segments('stats-tab',[['overview','시즌 종합'],['league','개인 전적'],['statistics','승률·챔피언 통계'],['pairs','듀오 및 라이벌'],['titles','칭호 도감']],statTab)}
+    ${statTab==='overview'?seasonOverview():statTab==='titles'?myTitles():statTab==='statistics'?`<div class="league league-row"><select id="record-period" aria-label="기록 시즌"><option value="">전체 시즌</option>${league.periods.map((s,i)=>`<option value="${i}" ${String(i)===historyPeriod?'selected':''}>${escape(s.name)}</option>`).join('')}</select></div>${statisticsPage()}`:leaguePage(league,view,false,statTab==='pairs',state.players)}`;
 }
 function statisticsRows(stats=buildMatchStats(filteredRecords(),state.players)){const query=statSearch.trim().toLocaleLowerCase(),rows=stats[statView].filter(r=>r.games>=statMinGames&&(`${r.name||''} ${r.championName||''}`).toLocaleLowerCase().includes(query)&&(statView!=='playerChampions'||statPerson==='all'||r.playerId===statPerson)).sort((a,b)=>b[statSort]-a[statSort]||b.games-a.games||b.wins-a.wins||(`${a.name||''}${a.championName||''}${a.playerId||''}`).localeCompare(`${b.name||''}${b.championName||''}${b.playerId||''}`,'ko'));if(!rows.length)return `<div class="empty-state stats-empty">${icon('trophy')}<h3>${stats.completedMatches?'표시할 전적이 없어요.':'아직 결과가 입력된 경기가 없어요.'}</h3><p>${stats.completedMatches?(statView==='players'?'검색어와 최소 전적 조건을 확인해주세요.':'경기 기록에서 실제 플레이한 챔피언을 등록하거나 검색 조건을 바꿔주세요.'):'경기 기록에서 승리 팀을 입력하면 통계가 쌓여요.'}</p></div>`;return `<table class="statistics-table"><caption class="sr-only">${statView==='players'?'사람별':statView==='champions'?'챔피언별':'사람별 챔피언'} 내전 승률</caption><thead><tr><th scope="col">${statView==='players'?'멤버':statView==='champions'?'챔피언':'멤버 / 챔피언'}</th><th scope="col">전적</th><th scope="col">승</th><th scope="col">패</th><th scope="col">승률</th></tr></thead><tbody>${rows.map(r=>`<tr><th scope="row"><span class="stat-identity">${r.championId?`<img src="${championImage(r.championId)}" alt="" loading="lazy"/>`:''}<span class="stat-names">${r.name?`${statView==='players'?`<button class="text-btn stat-person-link" data-action="stats-person-detail" data-id="${escape(r.playerId)}" title="${escape(r.name)} 챔피언별 전적">${escape(r.name)}</button>`:`<strong>${escape(r.name)}</strong>`}${r.archived?'<small class="muted">보관한 멤버</small>':''}`:''}${r.championName?`<span class="${r.name?'muted small':''}">${escape(r.championName)}</span>`:''}</span></span></th><td>${r.games}<small>전</small></td><td class="win-count">${r.wins}</td><td class="loss-count">${r.losses}</td><td><strong class="win-rate">${r.winRate.toLocaleString('ko-KR',{maximumFractionDigits:1})}<small>%</small></strong></td></tr>`).join('')}</tbody></table>`;}
 
@@ -622,10 +799,10 @@ async function action(button){const a=button.dataset.action,id=button.dataset.id
   const value=button.dataset.value;
   if(a.startsWith('title-'))return titleAction(a,id,value);
   if(a==='more-menu'){showModal('더보기',`<div class="more-links">${navigation()}</div>`);return;}
-  if(a==='open-record'){if(modal.open)modal.close();recordQuery='';
+  if(a==='open-record'){if(modal.open)modal.close();recordTabs.delete(id);recordQuery='';
     const m=state.matches.find(x=>x.id===id);if(!m)return;
     day='';historyPeriod='';historyView='matches';closedDays.clear();openedDates.clear();
-    expandedMatches.clear();openedDates.add(dayKey(m.createdAt));expandedMatches.add(id);location.hash='history';return;
+    expandedMatches.clear();openedDates.add(dayKey(m.createdAt));expandedMatches.add(id);if(route==='history'){render();root.querySelector('.history-toggle[aria-expanded="true"]')?.scrollIntoView({block:'start'})}else location.hash='history';return;
   }
   if(a==='formation-view'){
     formationView=value==='brief'?'brief':'full';
@@ -642,6 +819,21 @@ async function action(button){const a=button.dataset.action,id=button.dataset.id
     if(innerWidth<820)root.querySelector('#member-detail')?.scrollIntoView({block:'nearest'});return;
   }
   if(a==='setting-tab'){setting=value;render();return;}
+  if(a==='daily-recap'){
+    const ms=state.matches.filter(m=>!isDeletedMatch(m)&&dayKey(m.createdAt)===id&&(route==='home'?true:matchesQuery(m,recordQuery)&&(historyPeriod===''||filteredRecords().includes(m))));
+    showModal(escape(id)+' · 결산',daily(ms).replace('<details','<details open')||'결과 대기 중');return;
+  }
+  if(a==='simple-history'){simpleHistory=!simpleHistory;render();return}
+  if(a==='match-tab'){
+    const card=button.closest('[data-match-id]'),y=card.getBoundingClientRect().top;
+    recordTabs.set(card.dataset.matchId,value);render();
+    const next=[...root.querySelectorAll('[data-match-id]')].find(e=>e.dataset.matchId===card.dataset.matchId);
+    if(next)window.scrollBy(0,next.getBoundingClientRect().top-y);
+    return;
+  }
+  if(a==='profile-tab'){profileTab=value;render();return}
+  if(a==='personal-record'){view.person=id;view.cardLane=view.lane||'';statTab='league';render();return}
+  if(a==='card-tab'){view.cardTab=value;render();return}
   if(a==='stats-tab'){statTab=value;render();return;}
   if(a==='member-stats'){view={person:id};statTab='league';location.hash='stats';return;}
   if(a==='toggle-placement'){placementExpanded=!placementExpanded;render();return;}
@@ -654,17 +846,18 @@ async function action(button){const a=button.dataset.action,id=button.dataset.id
   if(a==='toggle-match'){if(!state.matches.some(m=>m.id===id))return;expandedMatches.has(id)?expandedMatches.delete(id):expandedMatches.add(id);render();return;}
   if(a==='add-pair'||a==='remove-pair'){const type=button.dataset.type;if(!['same','different'].includes(type))return;const rows=type==='same'?same:different;if(a==='add-pair'){if(rows.length>=MAX_TEAM_PAIRS)return;rows.push(['','']);}else rows.splice(index,1);invalidate();render();root.querySelector('.fold')?.setAttribute('open','');return;}
   if(a==='card-lane'){
+    if(route==='my'){profileLane=value;render();return}
     const active=root.querySelector('.ladder [data-action="show-record"][aria-pressed="true"]');
     const card=root.querySelector('.ladder article');
     if(!active||!card)return;
     const period=league.periods[view.season]||league.periods.at(-1);
     view.person=active.dataset.id;view.cardLane=value;
     const profile=state.players.find(p=>p.id===view.person);
-    card.innerHTML=playerCard(period,{id:view.person,name:active.querySelector('b').textContent},value,profile,statTab==='pairs');
+    card.innerHTML=playerCard(period,{id:view.person,name:active.querySelector('b').textContent},value,profile,statTab==='pairs',view.cardTab);
     card.querySelector('[aria-pressed="true"]')?.focus({preventScroll:true});
     return;
   }
-  if(a==='show-record'){view.cardLane='';const list=root.querySelector('.ladder>div').scrollTop;view.person=id;render();root.querySelector('.ladder>div').scrollTop=list;if(innerWidth<961)root.querySelector('.ladder article')?.scrollIntoView({block:'start'});return;}
+  if(a==='show-record'){ const list=root.querySelector('.ladder>div').scrollTop;view.person=id;render();root.querySelector('.ladder>div').scrollTop=list;if(innerWidth<961)root.querySelector('.ladder article')?.scrollIntoView({block:'start'});return;}
   if(a==='fold-day'){const set=id===historyToday?closedDays:openedDates;set.has(id)?set.delete(id):set.add(id);render();return;}
   if(a==='clear-day'){day='';render();return;}
   if(a==='clear-query'){recordQuery='';render();return;}
@@ -755,15 +948,16 @@ function friendlyError(error){return authError(error)||(error.code==='permission
 modal.addEventListener('click',event=>{if(event.target.closest('.more-links a'))modal.close();});
 document.addEventListener('click',event=>{const b=event.target.closest('button[data-action]');if(!b||b.disabled)return;event.preventDefault();safe(()=>action(b),b);});
 document.addEventListener('change',event=>{const t=event.target;if(t.dataset.freeLane){safe(()=>{try{updateFree('lane',t.dataset.freeLane,t.value)}catch(e){render();throw e}});return;}if(t.id==='home-period'){homeSeason=t.value;render();return;}if(t.id==='rating-weight'){weight=t.value==='auto'?'auto':Number(t.value);invalidate();render();return;}
-  if(t.id==='league-period'){view.cardLane='';view.season=Number(t.value);render();return;}
-  if(t.id==='league-lane'){view.cardLane='';view.lane=t.value;render();return;}
+  if(t.id==='profile-period'){profilePeriod=t.value;render();return}
+  if(t.id==='league-period'){view.season=Number(t.value);render();return;}
+  if(t.id==='league-lane'){view.cardLane=t.value;view.lane=t.value;render();return;}
   if(t.id==='record-period'){historyPeriod=t.value;statPerson='all';render();return;}
   if(t.id==='record-day'){day=t.value;openedDates.add(day);closedDays.delete(day);render();return;}
   if(t.id==='stats-person'){statPerson=t.value;render();}if(t.id==='stats-min-games'){statMinGames=Number(t.value);render();}if(t.id==='stats-sort'){statSort=t.value;render();}if(t.matches('[data-select]')){if(t.checked&&selected.size>=10){t.checked=false;toast('참가 멤버는 10명까지 선택할 수 있어요.');return;}t.checked?selected.add(t.dataset.select):selected.delete(t.dataset.select);locks=Object.fromEntries(Object.entries(locks).filter(([id])=>selected.has(id)));invalidate();persist();render();}
-  if(t.name==='balance-mode'){mode=t.value;invalidate();render();}if(t.dataset.lock){locks[t.dataset.lock]=t.value;invalidate();render();}if(t.dataset.teamLock){teamLocks[t.dataset.teamLock]=t.value;invalidate();render();}if(t.dataset.pair){(t.dataset.pair==='same'?same:different)[Number(t.dataset.row)][Number(t.dataset.index)]=t.value;invalidate();render();root.querySelector('.fold')?.setAttribute('open','');}if(t.id==='lane-filter'){laneFilter=t.value;render();}if(t.id==='demo-profile'){demoProfile=t.value;render();}if(t.dataset.memberRole)safe(async()=>{await cloud.setRole(t.dataset.memberRole,t.value);toast('운영 권한을 변경했어요.');});});
+  if(t.name==='balance-mode'){mode=t.value;invalidate();render();}if(t.dataset.lock){locks[t.dataset.lock]=t.value;invalidate();render();}if(t.dataset.teamLock){teamLocks[t.dataset.teamLock]=t.value;invalidate();render();}if(t.dataset.pair){(t.dataset.pair==='same'?same:different)[Number(t.dataset.row)][Number(t.dataset.index)]=t.value;invalidate();render();root.querySelector('.fold')?.setAttribute('open','');}if(t.id==='lane-filter'){laneFilter=t.value;render();}if(t.id==='demo-profile'){profileLane='';demoProfile=t.value;render();}if(t.dataset.memberRole)safe(async()=>{await cloud.setRole(t.dataset.memberRole,t.value);toast('운영 권한을 변경했어요.');});});
 document.addEventListener('input',event=>{const t=event.target;if(t.id==='season-search'){
     const query=t.value.trim().toLowerCase();
-    for(const row of root.querySelectorAll('.ladder button[data-action="show-record"]'))row.hidden=!row.querySelector('b').textContent.toLowerCase().includes(query);
+    for(const row of root.querySelectorAll('.ladder button[data-action="show-record"],button.season-person'))row.hidden=!row.querySelector('b,strong').textContent.toLowerCase().includes(query);
     return;
   }if(t.id==='stats-search'){statSearch=t.value;document.querySelector('#statistics-results').innerHTML=statisticsRows();}if(t.id==='match-champion-search'){matchChampionSearch=t.value;document.querySelector('#match-champion-results').innerHTML=matchChampionResults();}if(t.id==='champion-search'){championSearch=t.value;document.querySelector('#champion-results').innerHTML=championResults();}if(t.id==='team-search'){search=t.value;document.querySelector('#roster').innerHTML=roster();}if(t.id==='member-search'){search=t.value;document.querySelector('#member-cards').innerHTML=directoryBody();}});
 document.addEventListener('submit',event=>{event.preventDefault();const form=event.target,data=new FormData(form),b=form.querySelector('button[type="submit"]')||form.querySelector('button');if(form.id==='auth-form'&&authInProgress)return;safe(async()=>{

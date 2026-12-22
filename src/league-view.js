@@ -28,7 +28,7 @@ export function plot(r){
 export function drafting(players,picks){
   if(!picks)return '';
   const n=picks.length;
-  const cell=p=>`<div class="pick-cell"><b>${esc(p.name)}</b><small>${p.stats.filter(s=>!s.disabled).map(s=>laneName(s.lane)+' '+esc(tierLabel(s))).join(' · ')}</small></div>`;
+  const cell=p=>`<div class="pick-cell" data-mini="${esc(p.id)}"><b>${esc(p.name)}</b><small>${p.stats.filter(s=>!s.disabled).map(s=>laneName(s.lane)+' '+esc(tierLabel(s))).join(' · ')}</small></div>`;
   function side(i){
     const ids=picks.filter((_,j)=>j%2===i);
     return `<section class="panel"><h3 class="${i?'rose':'sky'}">${i?'레드팀':'블루팀'}</h3>
@@ -53,14 +53,22 @@ export function dateList(matches,card,closed=new Set(),opened=new Set(),today=da
   }
   return [...dates].map(([key,ms])=>`<section class="league-day"><button class="btn ghost" aria-expanded="${!folded(key)}" data-action="fold-day" data-id="${key}">${folded(key)?'▸':'▾'}　${key}　·　${ms.length}경기</button>${folded(key)?'':recap(ms)+ms.map(card).join('')}</section>`).join('');
 }
-function graph(r){
+function graph(r,period){
+  const played=period.records.filter(m=>m.result&&['blue','red'].some(c=>m[c].some((e,i)=>e.player.id===r.id&&LANES[i].id===r.lane)));
+  function point(i){
+    const j=i-(r.correctionIndex!=null&&i>r.correctionIndex?1:0);
+    const m=played[j-1];
+    if(i===r.correctionIndex||!m)return (i===r.correctionIndex?'점수 보정':'시작 점수')+' · '+r.series[i]+'점';
+    const win=m[m.result].some(e=>e.player.id===r.id);
+    return dayKey(m.createdAt)+' · '+(win?'승리':'패배')+' · '+(championById.get(m.championPicks?.[r.id])?.name||'챔피언 미기록')+'\n'+r.series[i]+'점';
+  }
   const high=Math.max(...r.series),low=Math.min(...r.series),d=r.score-r.initial;
   const coords=r.series.map((v,i)=>[10+i*300/(r.series.length-1),78-(v-low)*64/Math.max(1,high-low)]);
   return `<div class="trend"><b>${laneName(r.lane)} · ${tierName(r.score)}　${r.score}점</b>
   <p>${win(r)} · 최고 ${high}점${r.correctionIndex?' · 보정 '+r.series[r.correctionIndex]+'점':''}</p>
-  <svg viewBox="0 0 320 90" role="img" aria-label="${laneName(r.lane)} 점수 변화 ${r.series.join(', ')}">
+  <svg viewBox="0 0 320 90" role="group" aria-label="${laneName(r.lane)} 점수 변화 ${r.series.join(', ')}">
   <polyline points="${coords.join(' ')}" fill="none" stroke="#79a6ff" stroke-width="2"/>
-  ${coords.map(([x,y],i)=>`<circle cx="${x}" cy="${y}" r="${i===r.correctionIndex?4:3}" fill="${i===r.correctionIndex?'#ffc365':'#99bbff'}"><title>${i===r.correctionIndex?'점수 보정':(i>r.correctionIndex?i-1:i)+'경기'} · ${r.series[i]}점</title></circle>`).join('')}</svg>
+  ${coords.map(([x,y],i)=>`<circle tabindex="0" data-tip="${esc(point(i))}" aria-label="${esc(point(i))}" cx="${x}" cy="${y}" r="${i===r.correctionIndex?4:3}" fill="${i===r.correctionIndex?'#ffc365':'#99bbff'}"></circle>`).join('')}</svg>
   시작 ${tierName(r.initial)} ${r.initial} → ${tierName(r.score)} ${r.score} (${d>0?'+':''}${d})</div>`;
 }
 function pairs(map,label){
@@ -172,11 +180,11 @@ function laneSummary(period,id,profile){
   }).join('')}</tbody></table>`;
 }
 
-export function playerCard(period,person,lane,profile,relationships){
+export function playerCard(period,person,lane,profile,relationships,tab="overview",self=false){
   const p=standings(period,lane).find(item=>item.id===person.id);
   const tabs=[{id:'',name:'전체'},...LANES].map(l=>`<button data-action="card-lane" data-value="${l.id}" aria-pressed="${lane===l.id}">${l.name}</button>`).join('');
-  const header=`<h2>${esc(person.name)} · 전적 카드 ${badge(period.badges?.get(person.id))}</h2>
-    ${period.showcase?.(person.id)||''}<div class="card-lanes" role="group" aria-label="개인 전적 라인">${tabs}</div>`;
+  const header=`${self?'':`<h2>${esc(person.name)} · 전적 카드 ${badge(period.badges?.get(person.id))}</h2>
+    ${period.showcase?.(person.id)||''}`}<div class="card-lanes" role="group" aria-label="개인 전적 라인">${tabs}</div>`;
   if(!p)return `${header}<p class="empty-mini">${lane?laneName(lane)+' · ':''}기록 없음</p>`;
   const stat=profile?.stats?.find(s=>s.lane===lane);
   const r=p.lanes[0];
@@ -184,11 +192,14 @@ export function playerCard(period,person,lane,profile,relationships){
     <p>${p.games}전 ${win(p)}</p>
     <div class="recent-form">${recentForm(period,p,lane)}</div>
     <p>모스트 3　${seasonPicks(p)}</p>
-    ${insightsView(period,p.id,lane,profile)}
+    ${relationships||self?'':`<div class="segments card-pages">${[['overview','종합'],['skill','실력 분석'],['champ','챔피언']].map(([k,v])=>`<button data-action="card-tab" data-value="${k}" aria-pressed="${tab===k}">${v}</button>`).join('')}</div>`}
+    <div ${!relationships&&tab==='skill'?'':'hidden'}>${insightsView(period,p.id,lane,profile)}</div>
+    <div ${!relationships&&tab==='champ'?'':'hidden'}>${championRows(period,p,lane)||'<p>기록된 챔피언이 없어요.</p>'}</div>
+    <div ${!relationships&&tab==='overview'?'':'hidden'}>
 
     ${!lane?laneSummary(period,p.id,profile):`<p>현재 등록 티어　${stat?esc(tierLabel(stat)):'미등록'}${period.off?'':'　내전 티어　'+tierName(r.score)}</p>
-      ${period.off?'':trustText(r)+graph(r)}${championRows(period,p,lane)}`}
-    ${relationships||lane?relationshipsPanel(p,lane):''}`;
+      ${period.off?'':trustText(r)+graph(r,period)}`}</div>
+    ${relationships||lane&&tab==='overview'?relationshipsPanel(p,lane):''}`;
 }
 export function leaguePage(league,view,admin,relationships=false,roster=[]){
   const current=league.periods.at(-1),period=league.periods[view.season]||current;
@@ -200,16 +211,16 @@ export function leaguePage(league,view,admin,relationships=false,roster=[]){
   }
   const selected=rows.find(r=>r.id===view.person);
   const p=selected||rows[0];
-  const lane=selected?view.cardLane||'':'';
+  const lane=view.cardLane??view.lane??'';
 
   return `<section class="league panel panel-pad">
     <h2>${esc(period.name)} · ${period.records.filter(m=>['blue','red'].includes(m.result)).length}경기 · ${rows.length}명</h2>
-    <p>경기 확정 시각 기준 · 승패가 입력된 경기만 집계해요. 비시즌에는 전적만 쌓여요.</p>
+    <button class="help-dot" data-tip="경기 확정 시각 기준 · 승패가 입력된 경기만 집계해요. 비시즌에는 전적만 쌓여요.">집계 기준 ⓘ</button>
     ${seasonControls(league,admin)}
     <div class="league-row"><select id="league-period" aria-label="시즌 선택">${league.periods.map((s,i)=>option(i,s.name+(s===current?' · 현재':' · '+dayKey(s.end)+' 종료'),league.periods.indexOf(period))).reverse().join('')}</select>
     <select id="league-lane" aria-label="시즌 전적 라인">${option('','전체 라인',view.lane)}${LANES.map(l=>option(l.id,l.name,view.lane)).join('')}</select></div>
 
-    ${p?`<div class="ladder"><div><h3 class="cap">멤버별 성적</h3><input id="season-search" type="search" aria-label="시즌 멤버 검색" placeholder="멤버 검색">${rows.map(r=>`<button type="button" aria-pressed="${r===p}" data-id="${esc(r.id)}" data-action="show-record"><b>${esc(r.name)}</b><span>${r.games?r.games+'전　'+Math.round(r.wins*1000/r.games)/10+'%':'기록 없음'}</span></button>`).join('')}</div>
-    <article>${playerCard(period,p,lane,roster.find(r=>r.id===p.id),relationships)}</article></div>`:'<p>선택한 시즌과 라인에 승패가 기록된 경기가 없어요.</p>'}
+    ${p?`<div class="ladder ${view.personal?'personal-mode':''}"><div><h3 class="cap">멤버별 성적</h3><input id="season-search" type="search" aria-label="시즌 멤버 검색" placeholder="멤버 검색">${rows.map(r=>`<button type="button" aria-pressed="${r===p}" data-id="${esc(r.id)}" data-action="show-record"><b>${esc(r.name)}</b><span>${r.games?r.games+'전　'+Math.round(r.wins*1000/r.games)/10+'%':'기록 없음'}</span></button>`).join('')}</div>
+    <article>${playerCard(period,p,lane,roster.find(r=>r.id===p.id),relationships,view.cardTab)}</article></div>`:'<p>선택한 시즌과 라인에 승패가 기록된 경기가 없어요.</p>'}
   </section>`;
 }
