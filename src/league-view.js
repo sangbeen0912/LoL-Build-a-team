@@ -1,3 +1,4 @@
+import {badge} from './title-view.js';
 import {championImage,championById} from './champions.js';
 import {LANES,laneName,points,tierLabel,tierKey} from './domain.js';
 import {chance,links,pairInfo,trend} from './rating-model.js';
@@ -26,7 +27,7 @@ export function plot(r){
 export function drafting(players,picks){
   if(!picks)return '';
   const n=picks.length;
-  const cell=p=>`<div class="pick-cell"><b>${esc(p.name)}</b><small>${p.stats.map(s=>laneName(s.lane)+' '+esc(tierLabel(s))).join(' · ')}</small></div>`;
+  const cell=p=>`<div class="pick-cell"><b>${esc(p.name)}</b><small>${p.stats.filter(s=>!s.disabled).map(s=>laneName(s.lane)+' '+esc(tierLabel(s))).join(' · ')}</small></div>`;
   function side(i){
     const ids=picks.filter((_,j)=>j%2===i);
     return `<section class="panel"><h3 class="${i?'rose':'sky'}">${i?'레드팀':'블루팀'}</h3>
@@ -173,7 +174,7 @@ function laneSummary(period,id,profile){
 export function playerCard(period,person,lane,profile,relationships){
   const p=standings(period,lane).find(item=>item.id===person.id);
   const tabs=[{id:'',name:'전체'},...LANES].map(l=>`<button data-action="card-lane" data-value="${l.id}" aria-pressed="${lane===l.id}">${l.name}</button>`).join('');
-  const header=`<h2>${esc(person.name)} · 전적 카드</h2>
+  const header=`<h2>${esc(person.name)} · 전적 카드 ${badge(period.badges?.get(person.id))}</h2>
     <div class="card-lanes" role="group" aria-label="개인 전적 라인">${tabs}</div>`;
   if(!p)return `${header}<p class="empty-mini">${lane?laneName(lane)+' · ':''}기록 없음</p>`;
   const stat=profile?.stats?.find(s=>s.lane===lane);
@@ -182,7 +183,7 @@ export function playerCard(period,person,lane,profile,relationships){
     <p>${p.games}전 ${win(p)}</p>
     <div class="recent-form">${recentForm(period,p,lane)}</div>
     <p>모스트 3　${seasonPicks(p)}</p>
-    <p>칭호　${p.titles.map(esc).join(' · ')||'없음'}</p>
+
     ${!lane?laneSummary(period,p.id,profile):`<p>현재 등록 티어　${stat?esc(tierLabel(stat)):'미등록'}${period.off?'':'　내전 티어　'+tierName(r.score)}</p>
       ${period.off?'':trustText(r)+graph(r)}${championRows(period,p,lane)}`}
     ${relationships||lane?relationshipsPanel(p,lane):''}`;

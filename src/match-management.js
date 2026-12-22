@@ -20,6 +20,7 @@ export function createRematchDraft(match, roster, mode='balance',synergy) {
     if(!player||player.archived){issues.push((player?.name||entry.player.name)+'은 명단에 없거나 보관된 멤버예요. 멤버를 복원해주세요.');return null;}
     if(validatePlayer(player)){issues.push(player.name+'의 멤버 정보를 먼저 확인해주세요.');return null;}
     const stat=player.stats.find(s=>s.lane===lane);
+    if(stat?.disabled){issues.push(player.name+'의 '+LANES[i].name+' 라인이 비활성 상태예요. 다시 활성화한 뒤 재편성해주세요.');return null;}
     if(!stat){issues.push(player.name+'의 '+LANES[i].name+' 라인·티어를 먼저 등록해주세요.');return null;}
     return {player:clone(player),stat:clone(stat),lane,index:roster.findIndex(p=>p.id===player.id)};
   });

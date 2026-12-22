@@ -22,6 +22,7 @@ export function validatePlayer(player) {
   if (!Array.isArray(player.stats) || !player.stats.length || player.stats.length > 5) return '라인을 1개 이상 등록해주세요.';
   if (new Set(player.stats.map(s => s.lane)).size !== player.stats.length) return '같은 라인은 한 번만 등록할 수 있어요.';
   for (const stat of player.stats) {
+    if(stat.disabled!==undefined&&typeof stat.disabled!=='boolean')return '라인 활성화 상태를 확인해주세요.';
     if (!LANES.some(l => l.id === stat.lane) || !TIERS.includes(stat.tier)) return '라인과 티어를 확인해주세요.';
     if (TIERS.indexOf(stat.tier) < 7 && ![1,2,3,4].includes(Number(stat.division))) return '세부 티어는 1~4로 입력해주세요.';
     if (TIERS.indexOf(stat.tier) >= 7 && (!Number.isFinite(Number(stat.lp)) || Number(stat.lp) < 0 || Number(stat.lp) > 3000)) return 'LP는 0~3000으로 입력해주세요.';
@@ -56,7 +57,7 @@ export function buildTeams(players, options = {}) {
   const hasTeamLocks = players.some(p=>teamLocks[p.id]);
   const candidates = LANES.map(lane => players.flatMap((player, index) => {
     const stat = player.stats.find(s=>s.lane === lane.id);
-    return stat && (!locks[player.id] || locks[player.id] === lane.id) ? [{ index, player, stat, lane:lane.id }] : [];
+    return stat && !stat.disabled && (!locks[player.id] || locks[player.id] === lane.id) ? [{ index, player, stat, lane:lane.id }] : [];
   }));
   const shortage = LANES.filter((_, i)=>candidates[i].length < 2);
   if (shortage.length) return { error:`${shortage.map(l=>l.name).join(', ')} 가능한 멤버가 부족해요. 각 라인에 2명 이상 필요해요.`, results:[] };
@@ -122,6 +123,8 @@ export function placementOptionsError(players, options = {}) {
   const {locks={},teamLocks={},same=[],different=[]}=options;
   const byId=new Map(players.map(p=>[p.id,p]));
   for(const p of players){
+    if(p.stats.every(s=>s.disabled))return p.name+'의 활성 라인이 없어요. 한 라인 이상 활성화해주세요.';
+    if(locks[p.id]&&p.stats.some(s=>s.disabled&&s.lane===locks[p.id]))return p.name+'의 '+laneName(locks[p.id])+' 라인이 비활성 상태예요. 고정을 풀거나 라인을 활성화해주세요.';
     if(locks[p.id]&&!p.stats.some(s=>s.lane===locks[p.id]))return p.name+'의 '+laneName(locks[p.id])+' 티어가 미등록이에요. 라인·티어를 등록하거나 고정을 해제해주세요.';
     if(teamLocks[p.id]&&!['blue','red'].includes(teamLocks[p.id]))return p.name+'의 팀 고정을 확인해주세요.';
   }
@@ -150,6 +153,7 @@ export function arrangementError(result, options = {}) {
   const optionError=placementOptionsError(entries.map(p=>p.player),options);if(optionError)return optionError;
   for(const color of ['blue','red'])for(const [i,entry] of result[color].entries()){
     const p=entry.player,lane=LANES[i].id;
+    if(p.stats.some(s=>s.lane===lane&&s.disabled))return p.name+'의 '+laneName(lane)+' 라인은 비활성 상태예요.';
     if(!p.stats.some(s=>s.lane===lane))return p.name+'의 '+laneName(lane)+' 티어가 미등록이에요. 멤버 정보에서 라인·티어를 등록해주세요.';
     if(entry.lane!==lane||entry.stat?.lane!==lane)return p.name+'의 배치 라인과 티어를 확인해주세요.';
     if(options.locks?.[p.id]&&options.locks[p.id]!==lane)return p.name+'님은 '+laneName(options.locks[p.id])+' 고정이에요. 고정을 해제한 뒤 교환해주세요.';

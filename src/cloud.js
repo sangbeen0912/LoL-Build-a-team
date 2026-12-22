@@ -58,7 +58,7 @@ export class CloudStore {
   }
   async restoreTab(id) {await this.f.updateDoc(this.ref('users',this.user.uid,'groups',id),{hidden:false});}
   async logout() { return this.a.signOut(this.auth); }
-  stop() { this.watchVersion++; this.unsub.forEach(fn=>fn()); this.unsub=[]; this.groupId=null; this.role=null; }
+  stop() { this.watchVersion++; this.stopTitles?.();this.stopTitles=null;this.titleScope=null; this.unsub.forEach(fn=>fn()); this.unsub=[]; this.groupId=null; this.role=null; }
   ref(...parts) { return this.f.doc(this.db,...parts); }
   async listGroups() {
     const snapshot = await this.f.getDocs(this.f.collection(this.db,'users',this.user.uid,'groups'));
@@ -101,6 +101,37 @@ export class CloudStore {
       this.unsub.push(this.f.onSnapshot(query,s=>emit(kind,s.docs.map(doc=>({id:doc.id,...doc.data()}))),fail));
     }
     return true;
+  }
+  watchHonors(admin,playerId){
+    const scope=admin?'admin':'self:'+playerId;
+    if(this.titleScope===scope)return;
+    this.titleScope=scope;
+    this.stopTitles?.();
+    const group=this.groupId,uid=this.user.uid,version=this.watchVersion;
+    const current=()=>version===this.watchVersion&&group===this.groupId&&uid===this.user?.uid&&scope===this.titleScope;
+    const watch=(kind,ref,single=false)=>this.f.onSnapshot(ref,{includeMetadataChanges:true},snap=>{
+      if(!current()||snap.metadata.fromCache)return;
+      const docs=single?(snap.exists()?[snap]:[]):snap.docs;
+      this.onData(kind,docs.map(d=>({...d.data(),id:d.id})));
+    },error=>{if(current())this.onError(error)});
+    const sub=[watch('badges',this.f.collection(this.db,'groups',group,'badges'))];
+    if(admin)sub.push(watch('titleBooks',this.f.collection(this.db,'groups',group,'titleBooks')));
+    else if(playerId)sub.push(watch('titleBooks',this.ref('groups',group,'titleBooks',playerId),true));
+    this.stopTitles=()=>sub.forEach(f=>f());
+  }
+  async grantTitles(grants){
+    // Only append. Two admins processing the same completed game cannot overwrite each other.
+    const writes=grants.map(([id,keys])=>[this.ref('groups',this.groupId,'titleBooks',id),this.f.arrayUnion(...keys)]);
+    while(writes.length){
+      const batch=this.f.writeBatch(this.db);
+      for(const [ref,keys] of writes.splice(0,8))batch.set(ref,{keys},{merge:true});
+      await batch.commit();
+    }
+  }
+  async equipTitle(id,key){
+    const ref=this.ref('groups',this.groupId,'badges',id);
+    if(key)await this.f.setDoc(ref,{key});
+    else await this.f.deleteDoc(ref);
   }
   activity(batch,text) {
     batch.set(this.ref('groups',this.groupId,'activity',crypto.randomUUID()),{text,actorUid:this.user.uid,createdAt:Date.now()});

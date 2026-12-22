@@ -1,0 +1,26 @@
+.rank-0{--rank:#bcc5d3}.rank-1{--rank:#76b4ff}.rank-2{--rank:#c493ff}.rank-3{--rank:#ffab61}.rank-4{--rank:#ff7887}.rank-5{--rank:#f2d071}.rank-6{--rank:#7debd7}
+.honor{font-size:12px;font-weight:700;display:inline-block;vertical-align:middle;max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--rank);letter-spacing:-.02em}
+.honors{margin:16px 0;min-width:0}.honors .segments{display:flex;flex-wrap:wrap;width:fit-content;margin:16px 0;gap:3px}
+.honors details,.honors .note,.honors small{font-size:12px;line-height:1.7;color:#aeb9cb}
+.honors summary{cursor:pointer;color:#bfd1ee}
+.honor-head,.honor-card>div,.title-progress{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.honor-head h2{margin:0;font-size:19px}.honor-head p{font-size:13px;margin:9px 0 0}
+.honor-head>div:last-child{display:flex;align-items:center;gap:8px;font-size:12px;color:#b2bfd0;flex-wrap:wrap}
+.honor-head .honor{font-size:16px}
+.honors progress{accent-color:var(--rank,#72afff);height:7px;max-width:100%}
+.honor-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,215px),1fr));gap:10px;margin-top:14px}
+.honor-card{border-radius:8px;padding:15px 16px;border:1px solid #353c49;background:#191d25;min-width:0;display:flex;flex-direction:column;align-items:flex-start}
+.honor-card>div{width:100%;font-size:11px;color:var(--rank)}
+.honor-card strong{font-size:16px;margin-top:8px;overflow-wrap:anywhere}
+.honor-card.unlocked{border-top:2px solid var(--rank);background:#202735}
+.honor-card.unlocked strong,.honor-card b{color:var(--rank)}
+.honor-card p{color:#b3bed1;font-size:13px;line-height:1.55;margin:6px 0 15px;flex:1}
+.honor-card b{font-size:12px}.title-progress progress{flex:1;min-width:60px}
+.honor-card.rank-6.unlocked strong,.honor.rank-6{background:linear-gradient(95deg,#78dfef,#dea0ff,#ffdf8e);background-clip:text;-webkit-text-fill-color:transparent}
+.honors .field{margin:14px 0}.honors .btn{margin:3px}
+.lane-off,.lane-tab .off-label{font-size:11px;color:#f0ba77}
+.lane-enable{margin:12px 0;display:flex;gap:8px;font-size:13px;align-items:center}
+.lane-enable input{accent-color:#658eff;width:17px;height:17px}
+.battle-slot .fighter .honor{display:block;font-size:11px;line-height:15px;max-width:150px}
+.battle-slot.red .fighter .honor{margin-left:auto}
+@media(max-width:680px){.honor-list{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.honor-card{padding:12px 9px}.honor-card strong{font-size:14px}.honor-card p{font-size:12px}.honor-card>div{gap:4px}.honors .segments button{font-size:12px;padding:7px}.battle-slot .fighter .honor{font-size:10px;max-width:84px}.honors .title-progress small{font-size:10px}}

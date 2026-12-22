@@ -12,7 +12,8 @@ service cloud.firestore {
     function admin(g) { return member(g) && (owner(g) || get(/databases/$(database)/documents/groups/$(g)/members/$(request.auth.uid)).data.role == 'admin'); }
     function smallString(s,n) { return s is string && s.size() > 0 && s.size() <= n; }
     function validStat(s) {
-      return s.keys().hasOnly(['lane','tier','division','lp','preferred'])
+      return s.keys().hasOnly(['lane','tier','division','lp','preferred','disabled'])
+        && s.get('disabled',false) is bool
         && s.keys().hasAll(['lane','tier','division','lp','preferred'])
         && s.lane in ['top','jungle','mid','adc','support'] && s.preferred is bool
         && s.tier in ['아이언','브론즈','실버','골드','플래티넘','에메랄드','다이아몬드','마스터','그랜드마스터','챌린저']
@@ -118,6 +119,29 @@ service cloud.firestore {
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['profileId'])
             && getAfter(/databases/$(database)/documents/groups/$(g)/players/$(request.resource.data.profileId)).data.ownerUid == uid));
         allow delete: if false;
+      }
+      // Private achievement inventory. Awards are issued only by group administrators.
+      match /titleBooks/{p} {
+        function validBook(d) {
+          return d.keys().hasOnly(['keys']) && d.keys is list && d.keys.size() > 0 && d.keys.size() <= 3000
+            && d.keys.toSet().size() == d.keys.size()
+            && exists(/databases/$(database)/documents/groups/$(g)/players/$(p));
+        }
+        allow read: if admin(g) || (member(g) && get(/databases/$(database)/documents/groups/$(g)/players/$(p)).data.ownerUid == request.auth.uid);
+        allow create: if admin(g) && validBook(request.resource.data);
+        allow update: if admin(g) && validBook(request.resource.data) && request.resource.data.keys.hasAll(resource.data.keys);
+      }
+      match /badges/{p} {
+        function ownsProfile() {
+          return member(g) && get(/databases/$(database)/documents/groups/$(g)/players/$(p)).data.ownerUid == request.auth.uid;
+        }
+        function validBadge(d) {
+          return d.keys().hasOnly(['key']) && smallString(d.key,100)
+            && d.key in get(/databases/$(database)/documents/groups/$(g)/titleBooks/$(p)).data.keys;
+        }
+        allow read: if member(g);
+        allow create, update: if ownsProfile() && validBadge(request.resource.data);
+        allow delete: if ownsProfile();
       }
       match /players/{p} {
         allow read: if member(g);

@@ -200,6 +200,7 @@ export function draftOptions(players,options,picks){
     teamLocks[id]=turns[i];
   });
   const next={...options,teamLocks};
-  if(!buildTeams(players,{...next,firstOnly:true}).results.length)throw Error('이 지명으로는 라인과 팀 조건을 충족할 수 없어요. 다른 멤버를 선택해주세요.');
+  const trial=buildTeams(players,{...next,firstOnly:true});
+  if(!trial.results.length)throw Error(trial.error||'이 지명으로는 라인과 팀 조건을 충족할 수 없어요. 다른 멤버를 선택해주세요.');
   return next;
 }

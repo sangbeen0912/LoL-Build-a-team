@@ -1,0 +1,52 @@
+import {catalog,describe,ranks,trophies} from './titles.js';
+
+const esc=v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+export function badge(item){
+  return item?`<span class="honor rank-${item.rank}" title="${esc(item.name)} · ${ranks[item.rank]}">✦ ${esc(item.name)}</span>`:'';
+}
+export function collection({person,books,earned,periods,equipped,filter,online}){
+  const id=person?.id;
+  const held=new Set(books.find(b=>b.id===id)?.keys||[]);
+  const live=earned.get(id);
+  const all=new Set([...held,...(live?.keys||[])]);
+  const selected=equipped.get(id);
+  const variants=[...all].filter(k=>!catalog.some(c=>c.key===k)).map(k=>describe(k,periods)).filter(Boolean);
+  const entries=[...catalog.filter(c=>c.key!=='human'||!variants.some(v=>v.key.startsWith('human:'))),...variants];
+  const locked=entries.filter(c=>!all.has(c.key));
+  const count=entries.length-locked.length;
+  const card=c=>{
+    const owned=all.has(c.key),hidden=!owned&&c.rank===6;
+    const current=selected?.key===c.key;
+    const progress=live?.progress.get(c.key)||0;
+    return `<article class="honor-card rank-${c.rank} ${owned?'unlocked':''}">
+      <div><span>${ranks[c.rank]}</span>${c.joke?'<span>선택 공개</span>':''}</div>
+      <strong>${hidden?'???':esc(c.name)}</strong>
+      <p>${hidden?'획득하면 조건이 공개돼요.':esc(c.rule)}</p>
+      ${owned?current?'<b>장착 중</b>':online&&!held.has(c.key)?'<small>운영자 동기화 대기</small>':`<button class="btn compact ghost" data-action="title-equip" data-id="${esc(id)}" data-value="${esc(c.key)}">대표로 장착</button>`:
+      hidden||!person?'<small>미획득</small>':`<div class="title-progress"><progress max="${c.goal}" value="${progress}"></progress><small>${progress} / ${c.goal}</small></div>`}
+    </article>`;
+  };
+  const tabs=[['all','전체'],['owned','보유'],['todo','도전 중'],['season','시즌 한정'],['hidden','히든'],['custom','운영자 지급']];
+  const list=entries.filter(c=>filter==='all'||(filter==='owned'&&all.has(c.key))||(filter==='todo'&&!all.has(c.key))||(filter==='season'&&c.rank===5)||(filter==='hidden'&&c.rank===6)||(filter==='custom'&&c.key.startsWith('custom:')));
+  return `<section class="panel panel-pad honors">
+    <div class="honor-head"><div><h2>${person?esc(person.name)+' · ':''}칭호 도감</h2>
+    ${person?`<p>획득 ${count} / ${entries.length}　·　${Math.floor(100*count/entries.length)}%</p><progress value="${count}" max="${entries.length}"></progress>`:'<a href="#my">내 프로필을 연결해 획득한 칭호를 확인하세요.</a>'}</div>
+    <div>${selected?badge(selected)+`<button class="btn compact ghost" data-action="title-equip" data-id="${esc(id)}" data-value="">장착 해제</button>`:'대표 칭호 미장착'}</div></div>
+    <p class="note">대표 칭호 1개만 모임에 보여요. 장착하지 않은 예능 칭호는 공개되지 않아요. 진행도는 조건에 가장 가까웠던 기록이며 비율 조건도 충족해야 획득해요.</p>
+    <details><summary>시즌 한정 보상 · ${trophies.length}종</summary><p>${trophies.join(' · ')}</p>
+    <p>시즌 종료 후 공동 1위를 모두 선정해요. 승률왕과 최고의 듀오는 5전 이상 기준이에요. 라인별 최다승, 누적 MVP, 시즌 최고 상승폭, 최다 참가, 예능 기록(15데스·0킬 승리·시야 부족)을 비교해요.</p></details>
+    <p class="note">시즌·하루 조건 외에는 정규 시즌 누적으로 계산해요. 분석 기록이 필요한 조건은 수치가 있는 경기만 사용해요. 획득한 칭호는 보관돼요.</p>
+    <div class="segments">${tabs.map(([key,name])=>`<button data-action="title-filter" data-value="${key}" aria-pressed="${filter===key}">${name}</button>`).join('')}</div>
+    <div class="honor-list">${list.map(card).join('')||'<p class="note">해당 칭호가 아직 없어요.</p>'}</div></section>`;
+}
+
+export function titleAdmin(players,books,periods){
+  const custom=[...new Set(books.flatMap(b=>b.keys||[]))].filter(k=>k.startsWith('custom:')).map(k=>describe(k,periods)).filter(Boolean);
+  return `<section class="panel panel-pad honors"><h2>운영자 칭호 지급</h2>
+    <p class="note">지급한 칭호는 영구 보관돼요. 장착과 공개는 프로필 주인이 결정해요.</p>
+    <label class="field">받을 멤버<select id="award-person">${players.map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select></label>
+    <label class="field">칭호 이름<input id="award-name" maxlength="24" placeholder="예시 · 우리 모임의 해결사"></label>
+    <label class="field">희귀도<select id="award-rank">${ranks.slice(0,5).map((name,i)=>`<option value="${i}">${name}</option>`).join('')}</select></label>
+    <button class="btn primary" data-action="title-grant">칭호 제작 및 지급</button>
+    ${custom.length?`<h3>다시 지급할 칭호 선택</h3>${custom.map(c=>`<button class="btn ghost compact" data-action="title-copy" data-value="${esc(c.key)}">${badge(c)}</button>`).join('')}`:''}</section>`;
+}
