@@ -1,5 +1,7 @@
 #modal.scan-dialog{width:min(1280px,calc(100vw - 24px));max-height:94dvh}
 .scan-dialog .modal-footer{position:sticky;bottom:0;z-index:3;background:var(--panel);flex-wrap:wrap}
+.scan-dialog .modal-footer #match-error:not(:empty){display:block;flex:1 0 100%;color:#ffb0b0;overflow-wrap:anywhere}
+.scan-dialog .modal-footer #match-error:empty{display:none}
 .scan-dialog .modal-footer>div{margin-left:auto}
 .scan-tools,.scan-progress{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:14px 0}
 .scan-tools label{display:flex;align-items:center;gap:6px;font-size:13px}

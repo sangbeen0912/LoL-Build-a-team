@@ -10,6 +10,13 @@ export function requireActiveMatch(match) {
 export function matchEntries(match) {
   return ['blue','red'].flatMap(team=>(Array.isArray(match?.[team])?match[team]:[]).filter(entry=>typeof entry?.player?.id==='string'&&entry.player.id.length).map(entry=>({...entry,team})));
 }
+// Firestore maps have no meaningful key order. Only changes to report fields conflict.
+export function sameReport(a,b){
+  const left=a.championPicks??{},right=b.championPicks??{};
+  return a.result===b.result&&a.analysis===b.analysis&&
+    Object.keys(left).length===Object.keys(right).length&&
+    Object.keys(left).every(id=>Object.hasOwn(right,id)&&left[id]===right[id]);
+}
 export function validateChampionPicks(match,picks) {
   const entries=matchEntries(match),ids=entries.map(entry=>entry.player.id);
   if(entries.length!==10||new Set(ids).size!==10)return '경기 참가자 정보를 확인해주세요.';

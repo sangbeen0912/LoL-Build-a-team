@@ -25,8 +25,8 @@ export function openAnalysis(modal,showModal,match,players,save,prior,manual=fal
     <div class="scan-progress" aria-live="polite"></div>
     <p class="scan-message" role="status"></p>
     <div class="scan-body"></div>
-    <div id="match-error" role="alert" class="inline-error"></div></div>`,
-    `<span class="note">활약도는 참고용이며 내전 점수에 반영되지 않아요.</span><div>${button('cancel','닫기')}${button('review','결과 검토','primary')}</div>`);
+    </div>`,
+    `<span id="match-error" role="alert" class="inline-error"></span><span class="note">활약도는 참고용이며 내전 점수에 반영되지 않아요.</span><div>${button('cancel','닫기')}${button('review','결과 검토','primary')}</div>`);
   modal.classList.add('scan-dialog');
   const q=s=>modal.querySelector(s),root=q('.scanner'),body=q('.scan-body'),file=q('input[type=file]');
   const act=s=>q('[data-scan="'+s+'"]'),winner=()=>q('#scan-winner'),time=()=>q('#scan-time');
@@ -259,7 +259,21 @@ export function openAnalysis(modal,showModal,match,players,save,prior,manual=fal
       }
       if(!confirm(manual?'검토한 변경 사항을 이 경기에 저장할까요?':'승패와 챔피언, 수치를 이 내용으로 저장할까요? 기존 경기 결과가 있으면 교체돼요.'))return;
       busy=true;progress();
-      try{await save(patch);if(alive())modal.close()}finally{busy=false;if(alive())progress()}
+      const close=q('[data-action=close-modal]');
+      close.disabled=act('cancel').disabled=true;
+      act('review').textContent='저장 확인 중…';
+      try{await save(patch);if(alive())modal.close()}
+      catch(error){
+        if(error.code==='permission-denied')throw Error('저장 권한을 확인할 수 없어요. 운영자 계정인지 확인해주세요.');
+        if(error.code==='unavailable')throw Error('서버에 연결되지 않았어요. 연결을 확인하고 다시 저장해주세요.');
+        throw error;
+      }finally{
+        busy=false;
+        if(alive()){
+          close.disabled=act('cancel').disabled=false;
+          act('review').textContent='확인 후 저장';progress();
+        }
+      }
     });
   },opts);
   if(manual){

@@ -8,7 +8,7 @@ import {tierName,standings,appliedWeight,ratingBand,currentRating,computeLeague,
 import {forecast,scoreDetails,playerCard,seasonControls,leaguePage,dateList,plot,drafting} from './league-view.js';
 import {MAX_TEAM_PAIRS,readTeamPairs,pruneTeamPairs} from './team-conditions.js';
 import {createRematchDraft,createPendingMatch,requireDeletedMatch} from './match-management.js';
-import {buildMatchStats,matchEntries,validateChampionPicks,mergeChampionPicks,mostPlayedChampions,isDeletedMatch,requireActiveMatch} from './match-stats.js';
+import {sameReport,buildMatchStats,matchEntries,validateChampionPicks,mergeChampionPicks,mostPlayedChampions,isDeletedMatch,requireActiveMatch} from './match-stats.js';
 import {championById,championImage,searchChampions,addChampion,championVersion,signatureChampions} from './champions.js';
 import {visibleGroups,firstGroup,deletionSurvivor} from './preferences.js';
 import { LANES, TIERS, tierKey, tierLabel, laneName, points, validatePlayer, summarize, demoState, arrangementError, swapAssignments, swapTeamColors } from './domain.js';
@@ -901,8 +901,17 @@ async function action(button){const a=button.dataset.action,id=button.dataset.id
     openAnalysis(modal,showModal,base,state.players,async patch=>{
       if(scope!==groupId||account!==user?.uid||!isAdmin())throw Error('모임이나 권한이 변경됐어요.');
       const m=requireActiveMatch(state.matches.find(m=>m.id===id));
-      if(groupId)await cloud.saveAnalysis(id,base,patch);
-      else{
+      if(groupId){
+        await cloud.saveAnalysis(id,base,patch);
+        if(scope!==groupId||account!==user?.uid||!isAdmin())return;
+        // A verified write can finish before the live collection listener fires.
+        const current=requireActiveMatch(state.matches.find(item=>item.id===id));
+        if(!sameReport(current,patch)){
+          if(!sameReport(current,base))throw Error('다른 변경 사항이 있어요. 경기 기록을 다시 열어주세요.');
+          state.matches=state.matches.map(item=>item===current?{...current,...patch}:item);
+          invalidate();render();
+        }
+      }else{
         Object.assign(m,patch);invalidate();addActivity('경기 결과 분석 저장');persist();render();
       }
       toast('경기 결과와 개인 활약도를 저장했어요.');

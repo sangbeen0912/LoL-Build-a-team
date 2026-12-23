@@ -1,5 +1,5 @@
 import {requireDeletedMatch} from './match-management.js';
-import {validateChampionPicks,mergeChampionPicks,isDeletedMatch,requireActiveMatch} from './match-stats.js';
+import {sameReport,validateChampionPicks,mergeChampionPicks,isDeletedMatch,requireActiveMatch} from './match-stats.js';
 import {deletionSurvivor} from './preferences.js';
 // Only Firebase's public web configuration belongs in the browser. No Admin SDK keys.
 export function changeDisplay(before,value,pin){
@@ -200,13 +200,19 @@ export class CloudStore {
     const activity=this.ref('groups',groupId,'activity',crypto.randomUUID());
     await this.f.runTransaction(this.db,async tx=>{
       const current=requireActiveMatch((await tx.get(ref)).data());
-      if(current.result!==base.result||current.analysis!==base.analysis||
-        JSON.stringify(current.championPicks)!==JSON.stringify(base.championPicks))throw Error('경기 기록이 변경됐어요. 다시 열어 확인해주세요.');
+      if(sameReport(current,patch))return; // Retry after a lost acknowledgement.
+      if(!sameReport(current,base))throw Error('경기 기록이 변경됐어요. 다시 열어 확인해주세요.');
       const error=validateChampionPicks(current,patch.championPicks);
       if(error)throw Error(error);
       tx.update(ref,{...patch,updatedBy:uid});
       tx.set(activity,{text:'경기 결과 분석 저장',actorUid:uid,createdAt:Date.now()});
     });
+    if(this.groupId!==groupId||this.user?.uid!==uid)throw Error('계정 또는 모임이 변경됐어요.');
+    const check=await this.f.getDocFromServer(ref).catch(()=>{
+      throw Error('서버 저장 결과를 확인하지 못했어요. 연결을 확인하고 다시 저장해주세요.');
+    });
+    const saved=requireActiveMatch(check.data());
+    if(!sameReport(saved,patch))throw Error('서버의 경기 기록이 달라졌어요. 다시 열어 확인해주세요.');
   }
   async saveMatchChampions(id,draft,base={}) {
     const groupId=this.groupId,uid=this.user.uid,ref=this.ref('groups',groupId,'matches',id),activityRef=this.ref('groups',groupId,'activity',crypto.randomUUID());
