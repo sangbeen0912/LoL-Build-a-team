@@ -1,3 +1,4 @@
+import {ScanSession,stats,damageWarnings} from './scan-session.js';
 import {champions} from './champions.js';
 import {LANES} from './domain.js';
 import {matchEntries} from './match-stats.js';
@@ -10,14 +11,14 @@ import {fields,keys,mergeStats,prepareReport,reportRows} from './analysis.js';
 const esc=value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const colors=['블루','레드'];
 const option=(value,label,selected)=>`<option value="${esc(value)}" ${selected===value?'selected':''}>${esc(label)}</option>`;
-const labels={board:'점수판',kda:'KDA',...fields,gold:'상세 골드'};
+const labels={board:'점수판',kda:'통계 KDA',...fields,gold:'골드 획득'};
 const button=(id,label,style='ghost')=>`<button type="button" class="btn compact ${style}" data-scan="${id}">${label}</button>`;
 const championOptions=champions.map(c=>option(c.id,c.name)).join('');
 export function openAnalysis(modal,showModal,match,players,save,prior){
   let scan,suggestPlayers;
   const load=async()=>{({scan,suggestPlayers}=await import('./capture-scan.js'))};
   const entries=matchEntries(match),saved=reportRows(match);
-  let data={},rows=[],stream=null,video=null,timer=null,busy=false,reverse=false,closed=false,revision=0;
+  let session=new ScanSession(),data=session.data,rows=[],stream=null,video=null,timer=null,busy=false,reverse=false,closed=false,revision=0;
   showModal('경기 결과 자동 분석',`<div class="scanner">
     <p class="note">한국어 PC 클라이언트 · 점수판 전체를 먼저 보여주세요. 통계 탭에서 천천히 내리면 상세 수치도 읽어요. 이미지는 이 기기에서만 처리해요.</p>
     <div class="scan-tools">${button('share','화면 공유 시작','primary')}${button('files','이미지 추가')}<input type="file" accept="image/png,image/jpeg,image/webp" multiple hidden><span class="note">Ctrl+V 붙여넣기 가능</span>${button('reset','다시 시작')}</div>
@@ -49,7 +50,21 @@ export function openAnalysis(modal,showModal,match,players,save,prior){
     body.inert=!!stream||busy;
     act('files').disabled=!!stream||busy;
     act('share').disabled=busy;
-    q('.scan-progress').innerHTML=['board','kda','damage','vision','gold','towers'].map(k=>`<span class="${data[k]?'done':''}">${data[k]?'✓ ':''}${labels[k]}</span>`).join('');
+    const view=session.view,target=session.target;
+    const warnings=damageWarnings(view);
+    const chips=stats.map(k=>{
+      const count=view[k]?.filter(v=>v!=null).length||0;
+      const active=k===target;
+      const status=active?'재인식 중':count===10?'✓ 잠금':count?count+'/10':'대기';
+      return `<button type="button" data-retry="${k}" class="${active?'active':count===10?'done':''}" ${stream||busy||!data.board?'disabled':''} aria-pressed="${active}">${labels[k]} · ${status}</button>`;
+    });
+    const verified=view.damage?.filter((v,i)=>v!=null&&['physical','magic','trueDamage'].every(k=>view[k]?.[i]!=null)).length||0;
+    const hint=target?labels[target]+'만 다시 읽어요. 같은 항목을 눌러 취소할 수 있어요.':'공유 종료 후 항목을 누르면 해당 수치만 다시 읽어요. 직접 수정한 값은 유지돼요.';
+    const html=`<span class="${data.board?'done':''}">점수판 · ${data.board?'✓ 잠금':'대기'}</span>${chips.join('')}
+      <small>${hint} 딜량 합산 대조 ${verified}/10</small>
+      ${warnings.length?`<strong>통계 화면 왼쪽부터 ${warnings.join(', ')}번째 딜량과 물리·마법·고정 피해 합계가 달라요. 원본을 확인해주세요.</strong>`:''}`;
+    const panel=q('.scan-progress');
+    if(panel.rendered!==html){panel.innerHTML=html;panel.rendered=html}
     act('review').disabled=!rows.length||!!stream||busy;
   }
   function draw(result='',duration=''){
@@ -80,31 +95,42 @@ export function openAnalysis(modal,showModal,match,players,save,prior){
   }
   function refresh(){
     if(!data.board){progress();message('상세 통계를 읽었어요. 같은 경기의 점수판 전체를 추가해주세요.');return}
+    const target=session.target;
+    if(session.needsLink){
+      progress();message('수치를 읽었어요. 참가자를 연결하려면 같은 경기 통계의 KDA 또는 골드 획득 행도 보여주세요.');return;
+    }
+    if(target&&!session.finish()){
+      progress();message(labels[target]+'을 확인하지 못했어요. 기존 값은 유지돼요. 해당 행을 다시 보여주세요.');return;
+    }
     collect();
     const previous=winner()?.value,duration=time()?.value;
     const draft=rows;
     const merged=mergeStats(data);
-    const guesses=suggestPlayers(merged,entries.map(({player})=>players.find(p=>p.id===player.id)||player));
-    rows=merged.map((r,i)=>({...r,id:guesses[i]||''}));
+    const guesses=draft.length?[]:suggestPlayers(merged,entries.map(({player})=>players.find(p=>p.id===player.id)||player));
+    rows=merged.map((r,i)=>({...r,id:r.id||guesses[i]||''}));
     if(reverse)rows=rows.slice(5).concat(rows.slice(0,5));
-    // Adding a detail image must not undo a manual match or overwrite corrected numbers.
+    let changed=0;
     rows.forEach((r,i)=>{
       const old=draft[i];
-      if(!old?.crop)return;
-      for(const key of ['champ','id',...keys])if(old.edited?.has(key))r[key]=old[key];
+      if(!old)return;
+      for(const key of ['champ','id',...keys]){
+        const replace=key===target&&key!=='gold';
+        if(target&&!['gold','kda'].includes(target)&&!replace){r[key]=old[key];continue}
+        if(!old.edited?.has(key)&&r[key]!=null&&(replace||old[key]==null||old[key]==='')){
+          if(replace)changed++;
+        }else r[key]=old[key];
+      }
       r.edited=old.edited;
     });
     draw(previous??data.board.winner,duration??data.board.time);
+    if(target&&!['gold','kda'].includes(target)){
+      message(labels[target]+' 적용 가능 '+changed+'/10명 · 수동 수정값은 유지해요. 연결이 안 되면 같은 경기의 KDA 또는 골드 획득 행을 추가해주세요.');return;
+    }
     message('인식 결과는 추정값이에요. 승리 팀과 멤버 연결을 확인한 뒤 검토해주세요.');
   }
-  function accept(source){
-    const found=scan(source);
-    if(!Object.keys(found).length)return false;
-    for(const [key,value] of Object.entries(found)){
-      if(key==='board'&&data.board)continue;
-      if(!data[key]||value.filter(v=>v!=null).length>=data[key].filter(v=>v!=null).length)data[key]=value;
-    }
-    progress();return true;
+  function accept(source,live=false){
+    const seen=session.add(scan(source),live);
+    progress();return seen;
   }
   async function files(list){
     if(busy||stream||!list.length)return;
@@ -131,7 +157,7 @@ export function openAnalysis(modal,showModal,match,players,save,prior){
     const v=++revision;
     const capture=await navigator.mediaDevices.getDisplayMedia({video:{displaySurface:'window'},audio:false});
     if(!alive()||v!==revision||stream){capture.getTracks().forEach(t=>t.stop());return}
-    stream=capture;
+    stream=capture;session.previous={};let lastFrame=-1;
     video=document.createElement('video');video.muted=true;
     video.srcObject=stream;act('share').textContent='공유 종료 후 검토';progress();
     const finish=()=>{
@@ -145,9 +171,9 @@ export function openAnalysis(modal,showModal,match,players,save,prior){
     function frame(){
       if(!alive()||stream!==capture)return;
       try{
-        if(video.readyState>=2)accept(video);
-        if(Date.now()>until||['board','kda','damage','vision','gold','towers'].every(k=>data[k]))return finish();
-        message(data.board?'점수판 인식 완료 · 통계 탭을 열고 각 구간에서 1초씩 멈춰주세요.':'공유 중 · 점수판 전체를 보여주세요. 최대 2분 후 자동 종료돼요.');
+        if(video.readyState>=2&&video.currentTime>lastFrame){lastFrame=video.currentTime;accept(video,true)}
+        if(Date.now()>until||session.complete)return finish();
+        message(session.needsLink?'통계에서 KDA 또는 골드 획득 행도 보여주세요.':data.board?'점수판 인식 완료 · 통계 탭을 열고 각 구간에서 2초씩 멈춰주세요.':'공유 중 · 점수판 전체를 보여주세요. 최대 2분 후 자동 종료돼요.');
         timer=setTimeout(frame,700);
       }catch{finish();message('화면을 읽을 수 없어 공유를 종료했어요. 이미지를 추가해주세요.')}
     }
@@ -181,12 +207,18 @@ export function openAnalysis(modal,showModal,match,players,save,prior){
       el.innerHTML=q('#score-'+preview.dataset.previewScore).innerHTML;
       el.scrollIntoView({block:'nearest'});return;
     }
+    const retry=e.target.closest('[data-retry]')?.dataset.retry;
+    if(retry&&data.board&&!busy&&!stream){
+      session.retry(session.target===retry?'':retry);
+      resetPreview();progress();
+      message(session.target?labels[retry]+' 행을 화면 공유하거나 이미지로 추가해주세요. 통계의 KDA 또는 골드 획득 행도 필요해요.':'재인식을 취소했어요.');return;
+    }
     const action=e.target.closest('[data-scan]')?.dataset.scan;
     if(!action||busy)return;
     if(stream&&!['share','cancel','reset'].includes(action))return;
     run(async()=>{
       if(action==='cancel')return modal.close();
-      if(action==='reset'){revision++;stop();data={};rows=[];reverse=false;draw();message('');return}
+      if(action==='reset'){revision++;stop();session=new ScanSession();data=session.data;rows=[];reverse=false;draw();message('');return}
       if(action==='files'){if(stream)throw Error('먼저 화면 공유를 종료해주세요.');return file.click()}
       if(action==='share')return share();
       collect();
@@ -205,8 +237,9 @@ export function openAnalysis(modal,showModal,match,players,save,prior){
       try{await save(patch);if(alive())modal.close()}finally{busy=false;if(alive())progress()}
     });
   },opts);
+  if(saved.length)data.board={rows:saved.map(({k,d,assists,cs,gold,id,champ})=>({k,d,assists,cs,gold,id,champ}))};
   rows=saved;draw(match.result,saved[0]?.time);
-  if(saved.length)message('저장된 분석이에요. 새 점수판을 추가하면 초안이 교체돼요.');
+  if(saved.length)message('저장된 분석이에요. 상세 통계로 빈칸을 채우거나 항목을 눌러 다시 읽을 수 있어요. 점수판을 교체하려면 다시 시작을 눌러주세요.');
 }
 
 export function summary(match,open=false,statsOnly=false,prior){

@@ -5,7 +5,12 @@
 .scan-tools label{display:flex;align-items:center;gap:6px;font-size:13px}
 .scan-tools select,.scan-tools input:not([type=file]){width:92px}
 .scan-tools [hidden]{display:none}
-.scan-progress span{color:#a7adbb;background:#292d36;font-size:12px;border-radius:5px;padding:5px 9px}
+.scan-progress small,.scan-progress strong{flex-basis:100%;font-size:12px;line-height:1.6}
+.scan-progress strong{color:#ffc476}
+.scan-progress button{border:1px solid transparent;cursor:pointer}
+.scan-progress button:disabled{cursor:default;opacity:1}
+.scan-progress button:enabled:hover,.scan-progress button.active{border-color:#84bbff;color:#aaccff}
+.scan-progress button,.scan-progress span{color:#a7adbb;background:#292d36;font-size:12px;border-radius:5px;padding:5px 9px}
 .scan-progress .done{background:#173931;color:#76e6c1}
 .scan-message{color:#9bbaff;font-size:13px}
 .scan-empty{padding:42px 16px;text-align:center;border:1px dashed #454f63;border-radius:8px;line-height:1.9;color:#adb9ce}

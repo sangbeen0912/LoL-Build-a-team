@@ -31,13 +31,18 @@ function champion(ctx,x,y){
   return best<5900&&best<second*.95?id:'';
 }
 
-// Search for the left edge of each Korean label instead of assuming a crop or scroll offset.
+// Score the complete label, including the suffix and the blank space after it.
+// A longer damage subtype must never match the shorter total row.
 const marks=Object.entries(patterns.labels).map(([key,[x,dy,rows]])=>{
   const on=[],off=[];
-  rows.forEach((row,j)=>[...row].forEach((v,i)=>{if(v==='1')on.push([i,j]);else if((i+j)%3===0)off.push([i,j])}));
-  return {key,x,dy,on,off};
+  let end=0;
+  rows.forEach((row,j)=>[...row].forEach((v,i)=>{
+    if(v==='1'){on.push([i,j]);end=Math.max(end,i+1)}
+    else if((i+j)%3===0)off.push([i,j]);
+  }));
+  return {key,x,dy,on,off,end,height:rows.length};
 });
-function locate(a,w,h){
+export function locate(a,w,h){
   const hits={},seen=new Set();
   for(let y=0;y<h-8;y++){
     let gap=40;
@@ -52,14 +57,27 @@ function locate(a,w,h){
       const index=t*w+l;
       if(seen.has(index))continue;
       seen.add(index);
-      for(const {key,x:ref,dy,on,off} of marks){
+      let best=null,second=Infinity;
+      for(const {key,x:ref,dy,on,off,end,height} of marks){
+        if(t+height>h)continue;
         let bad=0;
-        for(const [i,j] of on)if(!a[index+j*w+i]&&++bad>on.length*.34)break;
-        if(bad>on.length*.34)continue;
+        for(const [i,j] of on)if(!a[index+j*w+i]&&++bad>on.length*.33)break;
+        if(bad>on.length*.33)continue;
         for(const [i,j] of off)if(a[index+j*w+i])bad++;
         const error=bad/on.length;
-        if(error<(key==='taken' ? .15 : .36)&&(!hits[key]||hits[key].error>error))hits[key]={dx:l-ref,y:t+dy,error};
+        if(key!=='board'){
+          let tail=0;
+          for(let j=0;j<height;j++)for(let k=end+2;k<end+20;k++)tail+=a[index+j*w+k];
+          if(tail>10)continue;
+        }
+        if(!best||error<best.error){
+          second=best?.error??Infinity;best={key,dx:l-ref,y:t+dy,error};
+        }else second=Math.min(second,error);
       }
+      if(!best||best.error>.30||second-best.error<.055)continue;
+      // Negative templates are recognisable but not usable player stats.
+      if(best.key==='enemy'||best.key==='spent'||best.key.startsWith('taken')&&best.key!=='taken')continue;
+      if(!hits[best.key]||hits[best.key].error>best.error)hits[best.key]=best;
     }
   }
   return hits;
@@ -141,7 +159,7 @@ function scanAt(source,scale){
   for(const [key,{dx,y}] of Object.entries(hits)){
     if(key==='board'||y<10||y+10>h)continue;
     const first=dx+(['heal','taken','blocked','vision','wards','clears','gold'].includes(key)?371:373);
-    if(first+865>w)continue;
+    if(first<40||first+872>w)continue;
     const cells=Array.from({length:10},(_,i)=>{
       const s=read(a,w,Math.round(first+i*92.4)-40,y,80,1);
       return key==='kda'?(/^\d+\/\d+\/\d+$/.test(s)?s:null):number(s);
