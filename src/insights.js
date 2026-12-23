@@ -26,8 +26,8 @@ const dimensions=['전투력','성장력','생존력','시야 장악','팀 기�
 function metrics(r){
   const [min,sec]=r.time.split(':').map(Number),duration=min+sec/60;
   const rate=v=>v!=null&&duration>0?v/duration:null;
-  return [[(r.k+r.assists)/Math.max(1,r.d),rate(r.damage)],[rate(r.gold),rate(r.cs)],
-    [1/(1+r.d),rate(r.blocked)],[rate(r.vision),rate(r.wards)],[r.kp,rate(r.cc)]];
+  return [[(r.k+r.assists)/Math.max(1,r.d),r.excluded.includes('분당 피해량')?null:rate(r.damage)],r.excluded.includes('성장력')?[null,null]:[rate(r.gold),rate(r.cs)],
+    [1/(1+r.d),r.excluded.includes('탱킹')?null:rate(r.blocked)],[rate(r.vision),rate(r.wards)],[r.kp,r.excluded.includes('군중 제어')?null:rate(r.cc)]];
 }
 function style(a,dev){
   if(a.slice(0,5).filter(Number.isFinite).length<4)return '지표 부족';
@@ -85,19 +85,19 @@ const styleNotes={
   '든든한 국밥형':'데스와 피해 감소량으로 본 생존력이 강점이에요.',
   '교전 지향형':'KDA와 분당 피해량으로 본 전투력이 가장 돋보여요.',
   '하이퍼 캐리형':'분당 골드와 CS로 본 성장력이 강점이에요.',
-  '이니시에이터형':'킬 관여율과 군중 제어로 본 팀 기여도가 강점이에요.',
+  '이니시에이터형':'킬 관여율 등 팀 기여 지표가 강점이에요.',
   '육각형 인재':'여섯 항목이 모두 48점 이상으로 고르게 발달했어요.',
   '표본 부족':'유형 판정에는 상세 분석을 마친 경기 5개가 필요해요.',
   '지표 부족':'기록된 능력치가 부족해 유형을 판단하기 어려워요.'
 };
 export const styleNote=name=>styleNotes[name]||'';
-const axisHelp=['KDA와 분당 챔피언 피해량','분당 골드와 분당 CS','적은 데스와 분당 피해 감소량','분당 시야 점수와 와드 설치 수','킬 관여율과 분당 군중 제어 수치','100점에서 최근 활약도의 표준편차 0.1당 4점을 빼요. 최저 0점이에요.'];
+const axisHelp=['KDA와 분당 챔피언 피해량','분당 골드와 분당 CS','적은 데스와 분당 피해 감소량','분당 시야 점수와 와드 설치 수','킬 관여율과 분당 군중 제어 수치 (제어 제외 챔피언은 킬 관여율만 적용)','100점에서 최근 활약도의 표준편차 0.1당 4점을 빼요. 최저 0점이에요.'];
 function radar(axes){
   const point=(i,v)=>[160+v*Math.sin(i*Math.PI/3),137-v*Math.cos(i*Math.PI/3)];
-  const ring=a=>a.map((v,i)=>point(i,v)).join(' ');
+  const ring=a=>a.map((v,i)=>Number.isFinite(v)?point(i,v):null).filter(Boolean).join(' ');
   return `<svg class="skill-chart" viewBox="-14 -8 348 295" role="group" aria-label="개인 능력치">
     ${[25,50,75,100].map(n=>`<polygon points="${ring(axes.map(()=>n))}" stroke="${n===50?'#a8b6cf':'#425069'}" stroke-dasharray="${n===50?'4 4':'none'}" fill="none"/>`).join('')}
-    ${axes.every(Number.isFinite)?`<polygon points="${ring(axes)}" fill="#529aff44" stroke="#68b4ff" stroke-width="2"/>`:''}
+    ${axes.filter(Number.isFinite).length>=3?`<polygon points="${ring(axes)}" fill="#529aff44" stroke="#68b4ff" stroke-width="2"/>`:''}
     ${axes.map((v,i)=>{const [x,y]=point(i,126),[cx,cy]=point(i,v);
       const diff=round(Number(round(v))-50);
       const tip=dimensions[i]+' · '+(v==null?'자료 부족':round(v)+'점')+'\n'+axisHelp[i]+(i===5?'':'\n같은 기간 같은 라인 평균 50점'+(v==null?'':' · '+(Number(diff)>0?'+':'')+diff+'점')+'\n누락된 지표는 제외해요.');
@@ -109,7 +109,7 @@ export function insightsView(period,id,lane,profile){
   const game=r=>`<button class="peak-link" data-action="open-record" data-id="${esc(r.match)}">${r.date} · ${r.role.name} · ${esc(r.pick||'챔피언 미기록')} · ${r.won?'승':'패'} · ${r.score.toFixed(1)}점 · ${r.grade} · ${r.share.toFixed(2)}인분${r.provisional?' (잠정)':''} ›</button>`;
   return `<details open class="skill-box"><summary>개인 실력 분석 · ${a.count}경기 · ${a.style}</summary>
     <p>추천 주라인　${a.main?record(a.main):'표본 부족'} <small>활성 라인 5전 이상 · 승률에 2승 2패를 더해 비교</small></p>
-    ${a.count?`<div class="skill-body"><div>${radar(a.axes)}<small>점선 50 · 라인 평균은 안정성 제외<br>항목을 누르면 계산 기준이 보여요.</small></div><div>
+    ${a.count?`<div class="skill-body"><div>${radar(a.axes)}<small>점선 50 · 라인 평균은 안정성 제외<br>챔피언별 제외 지표는 생략해요.<br>항목을 누르면 계산 기준이 보여요.</small></div><div>
     <h3>최근 ${a.recent.length}경기 · ${a.style}</h3><p class="style-note">${styleNote(a.style)}</p>
     <p>평균 활약도 ${round(a.now)} / 10점 · 평균 ${mean(a.recent.map(r=>r.share)).toFixed(2)}인분 · 기복 지수 ${round(a.dev)}</p>
     <p>${a.previous.length===10?`이전 10경기 ${round(a.before)}점 → 최근 10경기 ${round(a.now)}점 (${a.now>a.before?'+':''}${round(a.now-a.before)})`:'10경기씩 비교하려면 분석 기록 '+(20-a.count)+'경기 필요'}</p>

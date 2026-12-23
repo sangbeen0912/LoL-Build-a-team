@@ -83,7 +83,7 @@ test('old reports work without rewriting snapshots and scores have no league eff
 test('v3 contribution, estimated percentile and class follow the same monotone curve',()=>{
   const ratings=Array.from({length:21},(_,n)=>performance(rows.map(r=>({...r,damage:n*2400})))[3]);
   for(const [i,r] of ratings.entries()){
-    assert.equal(r.version,3);
+    assert.equal(r.version,3.1);
     assert.ok(r.share>=0&&r.share<=2.25&&r.top>=1&&r.top<=100);
     assert.equal(r.grade,grade(r.score));
     if(i){
@@ -95,7 +95,7 @@ test('v3 contribution, estimated percentile and class follow the same monotone c
   assert.ok(ratings.at(-1).share>ratings[0].share);
 });
 test('tank efficiency rewards surviving the same damage, while deaths do not change fighting',()=>{
-  const rate=(d,heal)=>performance(rows.map(r=>({...r,d,heal,champ:'Malphite'})))[0];
+  const rate=(d,heal)=>performance(rows.map(r=>({...r,d,heal,champ:'Zac'})))[0];
   const good=rate(3,12000),bad=rate(9,12000);
   const part=(r,name)=>r.parts.find(p=>p.label===name).score;
   assert.equal(part(good,'전투 성과'),part(bad,'전투 성과'));

@@ -1,3 +1,8 @@
+.score-kit{background:#192434;border:1px solid #30435f;border-radius:8px;padding:12px 14px;font-size:13px;line-height:1.55;margin:12px 0;word-break:keep-all}
+.score-kit>div{display:flex;gap:5px;flex-wrap:wrap;margin:9px 0}
+.score-kit>div>span{color:#a3ddff;background:#243955;border-radius:4px;padding:3px 7px;font-size:12px}
+.score-kit .kit-excluded{font-size:12px;color:#bfcbdf}
+.score-report .score-kit details{border-bottom:0;border-top:1px solid #35445b;padding-bottom:0}
 .score-share{display:block;font-size:11px;color:#90e1ce;line-height:1.45;font-variant-numeric:tabular-nums}
 .score-report header .score-share{font-size:14px;white-space:nowrap}
 .score-facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin:10px 0}
