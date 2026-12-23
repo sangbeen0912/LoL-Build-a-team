@@ -1,3 +1,9 @@
+.score-share{display:block;font-size:11px;color:#90e1ce;line-height:1.45;font-variant-numeric:tabular-nums}
+.score-report header .score-share{font-size:14px;white-space:nowrap}
+.score-facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin:10px 0}
+.score-facts div{padding:9px 3px;background:#202633;border-radius:6px;color:#bdc9df;text-align:center;font-size:12px;word-break:keep-all}
+.score-facts b{display:block;color:#edf2fc;font-size:14px;margin-top:4px}
+@media(max-width:640px){.duel .score-share{font-size:10px}.score-report header{flex-wrap:wrap}.score-report summary{gap:5px}}
 .score-report{font-variant-numeric:tabular-nums;min-width:0;text-align:left}
 .score-report header,.score-report summary{display:flex;align-items:center;gap:10px;justify-content:space-between}
 .score-report header{background:#202d45;border-radius:8px;padding:14px;margin:6px 0 12px}

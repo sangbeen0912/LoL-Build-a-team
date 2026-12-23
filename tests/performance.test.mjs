@@ -4,7 +4,7 @@ import {demoState,buildTeams} from '../src/domain.js';
 import {champions} from '../src/champions.js';
 import {computeLeague} from '../src/league.js';
 import {collectTitles} from '../src/titles.js';
-import {prepareReport,performance,prepareScores,scoreContext} from '../src/analysis.js';
+import {prepareReport,performance,prepareScores,scoreContext,mergeStats} from '../src/analysis.js';
 import {ranked,analyze} from '../src/insights.js';
 import {grade,blend} from '../src/performance.js';
 import {scoreDetail} from '../src/score-view.js';
@@ -24,7 +24,7 @@ test('opponents never change a player score, even when they omit their entire op
   for(const r of changed){
     assert.ok(Math.abs(total(r)-100)<1e-9);
     assert.ok(r.raw>=0&&r.raw<=10);
-    assert.ok(Math.abs(r.parts.reduce((s,p)=>s+p.weight*p.score/100,0)-r.raw)<1e-9);
+    assert.ok(Math.abs(r.parts.reduce((s,p)=>s+p.weight*p.score/100,0)-r.base)<1e-9);
   }
 });
 test('time, missing values, zero deaths, role tags and grade boundaries',()=>{
@@ -37,7 +37,7 @@ test('time, missing values, zero deaths, role tags and grade boundaries',()=>{
   assert.equal(score({damage:0}).lowDamage,true);
   assert.ok(Number.isFinite(score({d:0,gold:0,time:'00:00'}).raw));
   assert.ok(damage(score({champ:'Malphite'})).weight<damage(score({champ:'Fiora'})).weight);
-  assert.deepEqual([10,9,8,7,6,5,4,3,2.9].map(grade),['SSS','S+','S','A','B','C','D','E','F']);
+  assert.deepEqual([9.5,9,8.5,7.5,6.5,5.5,4.5,3,2.9].map(grade),['SSS','S+','S','A','B','C','D','E','F']);
   assert.match(scoreDetail({...score({}),name:'<img>',i:0,rank:1}),/&lt;img&gt;/);
 });
 test('a losing overall leader gets ACE only and changing winner leaves every score intact',()=>{
@@ -78,4 +78,59 @@ test('old reports work without rewriting snapshots and scores have no league eff
   assert.deepEqual(league.periods[0].rows,original.periods[0].rows);
   assert.equal(analyze(league.periods[0],rows[0].id,'',m.blue[0].player).count,31);
   assert.deepEqual(legacy,before);
+});
+
+test('v3 contribution, estimated percentile and class follow the same monotone curve',()=>{
+  const ratings=Array.from({length:21},(_,n)=>performance(rows.map(r=>({...r,damage:n*2400})))[3]);
+  for(const [i,r] of ratings.entries()){
+    assert.equal(r.version,3);
+    assert.ok(r.share>=0&&r.share<=2.25&&r.top>=1&&r.top<=100);
+    assert.equal(r.grade,grade(r.score));
+    if(i){
+      assert.ok(r.share>=ratings[i-1].share);
+      assert.ok(r.top<=ratings[i-1].top);
+    }
+  }
+  assert.deepEqual([9.49,8.49,7.49,6.49,5.49,4.49,2.99].map(grade),['S+','A','B','C','D','E','F']);
+  assert.ok(ratings.at(-1).share>ratings[0].share);
+});
+test('tank efficiency rewards surviving the same damage, while deaths do not change fighting',()=>{
+  const rate=(d,heal)=>performance(rows.map(r=>({...r,d,heal,champ:'Malphite'})))[0];
+  const good=rate(3,12000),bad=rate(9,12000);
+  const part=(r,name)=>r.parts.find(p=>p.label===name).score;
+  assert.equal(part(good,'전투 성과'),part(bad,'전투 성과'));
+  assert.ok(part(good,'탱킹')>part(bad,'탱킹'));
+  assert.ok(part(good,'생존력')>part(bad,'생존력'));
+  assert.ok(good.raw>rate(3,0).raw);
+});
+test('same-lane champion samples adjust estimates without leaking future games or other roles',()=>{
+  const input=rows.map((r,i)=>({...r,champ:i===0?'Malphite':'Ashe'}));
+  const games=Array.from({length:31},(_,i)=>game(i,input.map((r,j)=>i<30&&j===0?{...r,damage:55000}:i<30&&j===5?{...r,damage:5000,d:13}:r)));
+  prepareScores(games);
+  const a=ranked(games.at(-1))[0];
+  assert.equal(a.laneSamples,60);
+  assert.equal(a.champSamples,30);
+  assert.ok(a.champMix>0&&a.champMix<=.65);
+  assert.equal(ranked(games[29])[0].champMix,0);
+  const cold=performance(input,scoreContext(games.at(-1)))[0];
+  assert.equal(cold.top,a.top);
+  const copy=structuredClone(scoreContext(games.at(-1)));
+  for(const entry of copy.refs[0])entry.champ='Other';
+  assert.ok(performance(input,copy)[0].raw>a.raw);
+});
+test('damage verification follows the matched player, respects manual edits and flags provisional scores',()=>{
+  const data={board:{rows:rows.map((r,i)=>({...r,gold:10000+i,heal:1000}))},
+    gold:rows.map((_,i)=>10000+i),damage:rows.map(()=>18000),physical:rows.map(()=>10000),
+    magic:rows.map(()=>7000),trueDamage:rows.map(()=>1000)};
+  [data.gold[0],data.gold[2]]=[data.gold[2],data.gold[0]];
+  data.trueDamage[2]=0;
+  const merged=mergeStats(data);
+  const result=ranked(game(1,merged));
+  assert.equal(result[0].confidence,'확인 필요');
+  assert.equal(result[0].provisional,true);
+  assert.equal(result[2].confidence,'매우 높음');
+  merged[0].edited=new Set(['damage']);
+  assert.equal(ranked(game(2,merged))[0].confidence,'높음');
+  const minimal=performance(rows.map(({k,d,assists,gold,cs})=>({k,d,assists,gold,cs})));
+  assert.ok(minimal.every(r=>r.provisional&&r.confidence==='낮음'));
 });

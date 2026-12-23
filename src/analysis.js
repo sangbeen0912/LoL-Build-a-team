@@ -21,6 +21,10 @@ export function mergeStats(data){
         (gold?.[col]==null||p.gold==null||gold[col]===p.gold));
       if(candidates.length!==1)return copy;
       const j=matches[0];
+      const types=[data.physical?.[j],data.magic?.[j],data.trueDamage?.[j]];
+      if(data.damage?.[j]!=null&&types.every(Number.isFinite)){
+        copy.damageCheck=Math.abs(data.damage[j]-types.reduce((a,b)=>a+b,0))<=3?'verified':'mismatch';
+      }
       for(const key of keys.slice(4))if(data[key]?.[j]!=null)copy[key]=data[key][j];
     }
     return copy;
@@ -37,10 +41,11 @@ export function prepareReport(match,rows,result,time){
   if(!['blue','red'].includes(result))throw Error('승리 팀을 확인해주세요.');
   if(time&&!/^\d{1,3}:[0-5]\d$/.test(time))throw Error('경기 시간은 분:초로 입력해주세요.');
   if(rows.length!==10||new Set(rows.map(r=>r.id)).size!==10)throw Error('참가자를 중복 없이 10명 연결해주세요.');
-  const picks={},ordered=entries.map(({player,team})=>{
+  const checks=[],picks={},ordered=entries.map(({player,team})=>{
     const index=rows.findIndex(r=>r.id===player.id),r=rows[index];
     if(!r||team!==(index<5?'blue':'red'))throw Error('참가자와 팀을 확인해주세요. 팀이 반대라면 팀 전환을 눌러주세요.');
     if(!r.champ)throw Error('챔피언 10명을 확인해주세요.');
+    checks.push(r.edited?.has('damage')?0:r.damageCheck==='verified'?1:r.damageCheck==='mismatch'?-1:0);
     picks[player.id]=r.champ;
     return keys.map((key,i)=>{
       const v=r[key];
@@ -54,18 +59,18 @@ export function prepareReport(match,rows,result,time){
   });
   const error=validateChampionPicks(match,picks);if(error)throw Error(error);
   // Compact, versioned rows use immutable match order. No image data or aliases.
-  return {result,championPicks:picks,analysis:JSON.stringify({v:1,model:modelVersion,time,rows:ordered})};
+  return {result,championPicks:picks,analysis:JSON.stringify({v:1,model:modelVersion,time,rows:ordered,...(checks.some(Boolean)?{checks}:{})})};
 }
 export function reportRows(match){
   if(!match?.analysis)return [];
   try{
-    const {v,time,rows}=JSON.parse(match.analysis);
+    const {v,time,rows,checks}=JSON.parse(match.analysis);
     if(v!==1||typeof time!=='string'||rows.length!==10||!rows.every(r=>Array.isArray(r)&&r.length===keys.length&&r.every((x,i)=>x===null?i>=5:Number.isInteger(x)&&x>=0&&x<=999999)))return [];
-    return matchEntries(match).map(({player},i)=>({id:player.id,champ:match.championPicks?.[player.id],time,...Object.fromEntries(keys.map((k,j)=>[k,rows[i][j]]))}));
+    return matchEntries(match).map(({player},i)=>({id:player.id,champ:match.championPicks?.[player.id],time,damageCheck:checks?.[i]===1?'verified':checks?.[i]===-1?'mismatch':undefined,...Object.fromEntries(keys.map((k,j)=>[k,rows[i][j]]))}));
   }catch{return []}
 }
 
-// Keep version-one reports intact. An absent model uses the retroactive v2 rules.
+// Version-one rows are evaluated on read. No historical report is rewritten.
 // Match identity keeps room histories separate, including simultaneous demo sessions.
 const contexts=new WeakMap();
 export const scoreContext=m=>contexts.get(m);

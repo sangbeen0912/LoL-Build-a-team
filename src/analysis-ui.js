@@ -122,6 +122,7 @@ export function openAnalysis(modal,showModal,match,players,save,prior,manual=fal
     rows.forEach((r,i)=>{
       const old=draft[i];
       if(!old)return;
+      const scannedDamage=r.damage;
       for(const key of ['champ','id',...keys]){
         const replace=key===target&&key!=='gold';
         if(target&&!['gold','kda'].includes(target)&&!replace){r[key]=old[key];continue}
@@ -129,6 +130,7 @@ export function openAnalysis(modal,showModal,match,players,save,prior,manual=fal
           if(replace)changed++;
         }else r[key]=old[key];
       }
+      if(old.edited?.has('damage')||Number(r.damage)!==scannedDamage||target!=='damage'&&old.damageCheck)r.damageCheck=old.damageCheck;
       r.edited=old.edited;
     });
     draw(previous??data.board.winner,duration??data.board.time);
@@ -287,12 +289,12 @@ export function openAnalysis(modal,showModal,match,players,save,prior,manual=fal
 
 export function summary(match,open=false,statsOnly=false,prior){
   const rows=ranked(match,prior);if(!rows.length)return '';
-  const review=rows.filter(r=>r.lowDamage).map(r=>esc(r.name)).join(' · ');
-  const leaders=rows.filter(r=>r.award).map(r=>r.award+' '+esc(r.name)).join(' · ');
+  const review=rows.filter(r=>r.warning).map(r=>esc(r.name)).join(' · ');
+  const leaders=rows.filter(r=>r.award).map(r=>r.award+(r.provisional?'(잠정) ':' ')+esc(r.name)).join(' · ');
   return `<details class="scan-summary" ${open?'open':''}><summary>개인 활약도 · ${esc(rows[0].time)} ${match.result?(match.result==='blue'?'블루 승리':'레드 승리'):''} ${leaders}</summary>
-    ${review?`<p class="score-warning">챔피언 피해량 확인 권장 · ${review}</p>`:''}
+    ${review?`<p class="score-warning">통계 원본 확인 권장 · ${review}</p>`:''}
     ${statsOnly?'':compare(rows)}
     <p class="note">점수를 누르면 평가 근거가 보여요. 10점 만점 · 승리 팀 1위 MVP · 패배 팀 1위 ACE · 개인 활약도는 내전 티어에 반영되지 않아요.</p>
-    <div class="scan-grid"><table><thead><tr><th>순위</th><th>멤버</th><th>활약도</th><th>킬 관여</th>${keys.map(k=>`<th>${fields[k]}</th>`).join('')}</tr></thead><tbody>
-    ${[...rows].sort((a,b)=>a.rank-b.rank).map(r=>`<tr class="${r.team}"><td>${r.rank}</td><td>${esc(r.name)}</td><td><button type="button" class="score-btn" ${statsOnly?`data-action="score-detail" data-id="${esc(match.id)}" data-index="${r.i}"`:`data-preview-score="${r.i}"`}>${scoreLabel(r)}</button></td><td>${r.kp}%</td>${keys.map(k=>`<td>${r[k]?.toLocaleString()??'—'}</td>`).join('')}</tr>`).join('')}</tbody></table></div>${statsOnly?'':`<div class="score-preview"></div>${rows.map(r=>`<template id="score-${r.i}">${scoreDetail(r)}</template>`).join('')}`}</details>`;
+    <div class="scan-grid"><table><thead><tr><th>순위</th><th>멤버</th><th>활약도</th><th>추정 백분위</th><th>신뢰도</th><th>킬 관여</th>${keys.map(k=>`<th>${fields[k]}</th>`).join('')}</tr></thead><tbody>
+    ${[...rows].sort((a,b)=>a.rank-b.rank).map(r=>`<tr class="${r.team}"><td>${r.rank}</td><td>${esc(r.name)}</td><td><button type="button" class="score-btn" ${statsOnly?`data-action="score-detail" data-id="${esc(match.id)}" data-index="${r.i}"`:`data-preview-score="${r.i}"`}>${scoreLabel(r)}</button></td><td>상위 ${r.top}%</td><td>${r.confidence}</td><td>${r.kp}%</td>${keys.map(k=>`<td>${r[k]?.toLocaleString()??'—'}</td>`).join('')}</tr>`).join('')}</tbody></table></div>${statsOnly?'':`<div class="score-preview"></div>${rows.map(r=>`<template id="score-${r.i}">${scoreDetail(r)}</template>`).join('')}`}</details>`;
 }

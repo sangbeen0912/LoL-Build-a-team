@@ -106,12 +106,12 @@ function radar(axes){
 const record=x=>`${esc(x.name)} · ${x.n}전 ${x.w}승 (${Math.round(100*x.w/x.n)}%)`;
 export function insightsView(period,id,lane,profile){
   const a=analyze(period,id,lane,profile);
-  const game=r=>`<button class="peak-link" data-action="open-record" data-id="${esc(r.match)}">${r.date} · ${r.role.name} · ${esc(r.pick||'챔피언 미기록')} · ${r.won?'승':'패'} · ${r.score.toFixed(1)}점 · ${r.grade} ›</button>`;
+  const game=r=>`<button class="peak-link" data-action="open-record" data-id="${esc(r.match)}">${r.date} · ${r.role.name} · ${esc(r.pick||'챔피언 미기록')} · ${r.won?'승':'패'} · ${r.score.toFixed(1)}점 · ${r.grade} · ${r.share.toFixed(2)}인분${r.provisional?' (잠정)':''} ›</button>`;
   return `<details open class="skill-box"><summary>개인 실력 분석 · ${a.count}경기 · ${a.style}</summary>
     <p>추천 주라인　${a.main?record(a.main):'표본 부족'} <small>활성 라인 5전 이상 · 승률에 2승 2패를 더해 비교</small></p>
     ${a.count?`<div class="skill-body"><div>${radar(a.axes)}<small>점선 50 · 라인 평균은 안정성 제외<br>항목을 누르면 계산 기준이 보여요.</small></div><div>
     <h3>최근 ${a.recent.length}경기 · ${a.style}</h3><p class="style-note">${styleNote(a.style)}</p>
-    <p>평균 활약도 ${round(a.now)} / 10점 · 기복 지수 ${round(a.dev)}</p>
+    <p>평균 활약도 ${round(a.now)} / 10점 · 평균 ${mean(a.recent.map(r=>r.share)).toFixed(2)}인분 · 기복 지수 ${round(a.dev)}</p>
     <p>${a.previous.length===10?`이전 10경기 ${round(a.before)}점 → 최근 10경기 ${round(a.now)}점 (${a.now>a.before?'+':''}${round(a.now-a.before)})`:'10경기씩 비교하려면 분석 기록 '+(20-a.count)+'경기 필요'}</p>
     <p>고점　${game(a.peak)}</p><p>저점　${game(a.low)}</p>
 

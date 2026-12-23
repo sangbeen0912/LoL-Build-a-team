@@ -36,11 +36,11 @@ export function compare(rows){
     ${LANES.map((lane,i)=>{
       const a=rows[i],b=rows[i+5];
       return `<details><summary>${lane.name}　${esc(a.name)} vs ${esc(b.name)}</summary>
-        ${['score','k','d','assists','kp','damage','gold','cs','vision','cc','blocked','taken','wards','clears','heal','towers'].map(key=>{
+        ${['score','share','k','d','assists','kp','damage','gold','cs','vision','cc','blocked','taken','wards','clears','heal','towers'].map(key=>{
           const x=a[key],y=b[key],max=Math.max(x,y,1);
           if(x==null&&y==null)return '';
           const bar=v=>v==null?'—':`<meter min="0" max="${max}" value="${v}"></meter>${v.toLocaleString()}`;
-          return `<div class="compare-line"><span>${bar(x)}</span><b>${fields[key]||(key==='kp'?'킬 관여 %':'활약도')}</b><span>${bar(y)}</span></div>`;
+          return `<div class="compare-line"><span>${bar(x)}</span><b>${fields[key]||(key==='kp'?'킬 관여 %':key==='share'?'인분':'활약도')}</b><span>${bar(y)}</span></div>`;
         }).join('')}</details>`;
     }).join('')}</details>`;
 }
@@ -66,7 +66,7 @@ export function shareCard(m){
       label(player.name,x+90,y+41,25,'#fff',275);
       label(championById.get(m.championPicks?.[player.id])?.name||'—',x+90,y+76,19,'#acbada',180);
       if(r){
-        label(r.award,x+378,y+40,22,'#ffd76b',165);
+        label([r.award,r.share.toFixed(2)+'인분',r.provisional?'잠정':''].filter(Boolean).join(' '),x+378,y+40,17,'#ffd76b',165);
         label(`${r.k} / ${r.d} / ${r.assists}     ${r.score.toFixed(1)} ${r.grade}`,x+285,y+76,21,c,255);
       }
     });
