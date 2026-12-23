@@ -14,12 +14,12 @@ const option=(value,label,selected)=>`<option value="${esc(value)}" ${selected==
 const labels={board:'점수판',kda:'통계 KDA',...fields,gold:'골드 획득'};
 const button=(id,label,style='ghost')=>`<button type="button" class="btn compact ${style}" data-scan="${id}">${label}</button>`;
 const championOptions=champions.map(c=>option(c.id,c.name)).join('');
-export function openAnalysis(modal,showModal,match,players,save,prior){
+export function openAnalysis(modal,showModal,match,players,save,prior,manual=false){
   let scan,suggestPlayers;
   const load=async()=>{({scan,suggestPlayers}=await import('./capture-scan.js'))};
   const entries=matchEntries(match),saved=reportRows(match);
   let session=new ScanSession(),data=session.data,rows=[],stream=null,video=null,timer=null,busy=false,reverse=false,closed=false,revision=0;
-  showModal('경기 결과 자동 분석',`<div class="scanner">
+  showModal(manual?'경기 기록 수정':'경기 결과 자동 분석',`<div class="scanner">
     <p class="note">한국어 PC 클라이언트 · 점수판 전체를 먼저 보여주세요. 통계 탭에서 천천히 내리면 상세 수치도 읽어요. 이미지는 이 기기에서만 처리해요.</p>
     <div class="scan-tools">${button('share','화면 공유 시작','primary')}${button('files','이미지 추가')}<input type="file" accept="image/png,image/jpeg,image/webp" multiple hidden><span class="note">Ctrl+V 붙여넣기 가능</span>${button('reset','다시 시작')}</div>
     <div class="scan-progress" aria-live="polite"></div>
@@ -32,6 +32,10 @@ export function openAnalysis(modal,showModal,match,players,save,prior){
   const act=s=>q('[data-scan="'+s+'"]'),winner=()=>q('#scan-winner'),time=()=>q('#scan-time');
   const alive=()=>!closed&&modal.open&&root.isConnected;
   const message=text=>{if(alive())q('.scan-message').textContent=text};
+  if(manual){
+    root.classList.add('manual-stats');
+    q('.scanner > .note').textContent='승리 팀, 시간, 챔피언과 스탯을 수정할 수 있어요. 좌우로 밀어 모든 항목을 확인하세요. 필수 항목은 KDA, CS, 골드와 챔피언이에요.';
+  }
   function stop(){
     clearTimeout(timer);
     stream?.getTracks().forEach(track=>track.stop());stream=null;
@@ -50,6 +54,8 @@ export function openAnalysis(modal,showModal,match,players,save,prior){
     body.inert=!!stream||busy;
     act('files').disabled=!!stream||busy;
     act('share').disabled=busy;
+    act('review').disabled=!rows.length||!!stream||busy;
+    if(manual)return;
     const view=session.view,target=session.target;
     const warnings=damageWarnings(view);
     const chips=stats.map(k=>{
@@ -65,7 +71,6 @@ export function openAnalysis(modal,showModal,match,players,save,prior){
       ${warnings.length?`<strong>통계 화면 왼쪽부터 ${warnings.join(', ')}번째 딜량과 물리·마법·고정 피해 합계가 달라요. 원본을 확인해주세요.</strong>`:''}`;
     const panel=q('.scan-progress');
     if(panel.rendered!==html){panel.innerHTML=html;panel.rendered=html}
-    act('review').disabled=!rows.length||!!stream||busy;
   }
   function draw(result='',duration=''){
     progress();act('review').textContent='결과 검토';
@@ -74,7 +79,7 @@ export function openAnalysis(modal,showModal,match,players,save,prior){
     }
     body.innerHTML=`<div class="scan-tools"><label>승리 팀 <select id="scan-winner">${option('','선택',result)}${option('blue','블루',result)}${option('red','레드',result)}</select></label>
       <label>경기 시간 <input id="scan-time" placeholder="분:초" maxlength="6" value="${esc(duration)}"></label>${button('swap','팀 전환')}<span class="note">닉네임 이미지와 참가자, 챔피언, 숫자를 확인해주세요. 좌우로 밀면 상세 수치가 보여요.</span></div>
-      <div class="scan-grid"><table><thead><tr><th>점수판</th><th>참가자 · 라인</th><th>챔피언</th>${keys.map(k=>`<th>${fields[k]}</th>`).join('')}</tr></thead>
+      <div class="scan-grid"><table><thead><tr><th>${manual?'참가자':'점수판'}</th><th>참가자 · 라인</th><th>챔피언</th>${keys.map(k=>`<th>${fields[k]}</th>`).join('')}</tr></thead>
       <tbody>${rows.map((r,i)=>{
         const side=Math.floor(i/5);
         return `<tr class="${side?'red':'blue'}"><td><span>${colors[side]} ${i%5+1}</span></td>
@@ -84,6 +89,10 @@ export function openAnalysis(modal,showModal,match,players,save,prior){
       }).join('')}</tbody></table></div><div class="scan-preview"></div>`;
     body.querySelectorAll('tbody tr').forEach((tr,i)=>{
       const r=rows[i];
+      if(manual){
+        tr.cells[0].textContent=colors[Math.floor(i/5)]+' · '+entries[i].player.name;
+        tr.querySelector('[data-field=id]').disabled=true;
+      }
       if(r.crop)tr.cells[0].append(r.crop);
       tr.querySelector('[data-field=champ]').value=r.champ||'';
     });
@@ -179,6 +188,22 @@ export function openAnalysis(modal,showModal,match,players,save,prior){
     }
     frame();
   }
+  function changes(patch){
+    const after=reportRows({...match,...patch});
+    const format=v=>v==null||v===''?'—':String(v);
+    const diff=(name,a,b)=>format(a)===format(b)?'':`<li>${esc(name)} · ${esc(format(a))} → ${esc(format(b))}</li>`;
+    const team=v=>({blue:'블루',red:'레드'})[v];
+    const champ=id=>champions.find(c=>c.id===id)?.name;
+    const lines=[diff('승리 팀',team(match.result),team(patch.result)),diff('경기 시간',saved[0]?.time,after[0].time)];
+    after.forEach((row,i)=>{
+      const name=entries[i].player.name;
+      lines.push(diff(name+' 챔피언',champ(match.championPicks?.[row.id]),champ(row.champ)));
+      if(saved.length)for(const key of keys)lines.push(diff(name+' '+fields[key],saved[i][key],row[key]));
+    });
+    if(!saved.length)lines.push('<li>참가자 10명의 상세 스탯 추가</li>');
+    if(!lines.some(Boolean))throw Error('변경된 내용이 없어요.');
+    return `<section class="scan-changes"><b>저장 전 변경 사항</b><ul>${lines.join('')}</ul></section>`;
+  }
   function resetPreview(){
     if(!alive())return;
     act('review').textContent='결과 검토';q('#match-error').textContent='';
@@ -198,7 +223,7 @@ export function openAnalysis(modal,showModal,match,players,save,prior){
     resetPreview();
   },opts);
   file.addEventListener('change',()=>{const list=[...file.files];file.value='';run(()=>files(list))},opts);
-  document.addEventListener('paste',e=>{if(alive()&&e.clipboardData?.files.length){e.preventDefault();run(()=>files([...e.clipboardData.files]))}},opts);
+  document.addEventListener('paste',e=>{if(!manual&&alive()&&e.clipboardData?.files.length){e.preventDefault();run(()=>files([...e.clipboardData.files]))}},opts);
   window.addEventListener('pagehide',stop,opts);
   modal.addEventListener('click',e=>{
     const preview=e.target.closest('[data-preview-score]');
@@ -214,7 +239,7 @@ export function openAnalysis(modal,showModal,match,players,save,prior){
       message(session.target?labels[retry]+' 행을 화면 공유하거나 이미지로 추가해주세요. 통계의 KDA 또는 골드 획득 행도 필요해요.':'재인식을 취소했어요.');return;
     }
     const action=e.target.closest('[data-scan]')?.dataset.scan;
-    if(!action||busy)return;
+    if(!action||busy||manual&&!['cancel','review'].includes(action))return;
     if(stream&&!['share','cancel','reset'].includes(action))return;
     run(async()=>{
       if(action==='cancel')return modal.close();
@@ -229,14 +254,18 @@ export function openAnalysis(modal,showModal,match,players,save,prior){
       if(action!=='review'||stream)return;
       const patch=prepareReport(match,rows,winner().value,time().value.trim());
       if(!q('.scan-preview').children.length){
-        q('.scan-preview').innerHTML=summary({...match,...patch},true,false,prior);
+        q('.scan-preview').innerHTML=(manual?changes(patch):'')+summary({...match,...patch},true,false,prior);
         act('review').textContent='확인 후 저장';q('.scan-preview').scrollIntoView({block:'nearest'});return;
       }
-      if(!confirm('승패와 챔피언, 수치를 이 내용으로 저장할까요? 기존 경기 결과가 있으면 교체돼요.'))return;
+      if(!confirm(manual?'검토한 변경 사항을 이 경기에 저장할까요?':'승패와 챔피언, 수치를 이 내용으로 저장할까요? 기존 경기 결과가 있으면 교체돼요.'))return;
       busy=true;progress();
       try{await save(patch);if(alive())modal.close()}finally{busy=false;if(alive())progress()}
     });
   },opts);
+  if(manual){
+    rows=saved.length?saved.map(row=>({...row})):entries.map(({player})=>({id:player.id,champ:match.championPicks?.[player.id]}));
+    draw(match.result,saved[0]?.time);return;
+  }
   if(saved.length)data.board={rows:saved.map(({k,d,assists,cs,gold,id,champ})=>({k,d,assists,cs,gold,id,champ}))};
   rows=saved;draw(match.result,saved[0]?.time);
   if(saved.length)message('저장된 분석이에요. 상세 통계로 빈칸을 채우거나 항목을 눌러 다시 읽을 수 있어요. 점수판을 교체하려면 다시 시작을 눌러주세요.');

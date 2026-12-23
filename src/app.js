@@ -558,7 +558,7 @@ function historyCard(m,number){
   const more=(label,body)=>`<details class="match-menu"><summary>${label} ▾</summary><div>${body}</div></details>`;
   const admin=isAdmin();
   const controls=()=>deleted?(admin?act('경기 기록 복원','restore-match','primary')+act('영구 삭제','purge-match','ghost danger'):'운영자가 복원할 수 있어요.'):
-    (admin?act('자동 분석','scan-match','primary')+
+    (admin?((m.result||m.analysis)?act('경기 기록 수정','edit-match-stats','primary'):'')+act('자동 분석','scan-match',m.result?'ghost':'primary')+
     more(m.result?'결과 수정':'승패 입력',act('블루 승리','set-winner','ghost sky','data-winner="blue"')+act('레드 승리','set-winner','ghost rose','data-winner="red"')+(m.result?act('결과 취소','set-winner','ghost','data-winner=""'):''))+
     act('다시 편성','reuse-match'):'')+act('공유 이미지','share-card')+
     more('더보기',act('텍스트 복사','copy-match')+(admin?act('경기 메모','memo')+act('챔피언 기록','match-champions')+act('경기 기록 삭제','delete-match','ghost danger'):''));
@@ -895,7 +895,7 @@ async function action(button){const a=button.dataset.action,id=button.dataset.id
     if(r)showModal('개인 활약도',scoreDetail(r));
     return;
   }
-  if(a==='scan-match'){
+  if(a==='scan-match'||a==='edit-match-stats'){
     if(!isAdmin())throw Error('운영자만 경기 결과를 기록할 수 있어요.');
     const base=clone(requireActiveMatch(state.matches.find(m=>m.id===id))),scope=groupId,account=user?.uid;
     openAnalysis(modal,showModal,base,state.players,async patch=>{
@@ -906,7 +906,7 @@ async function action(button){const a=button.dataset.action,id=button.dataset.id
         Object.assign(m,patch);invalidate();addActivity('경기 결과 분석 저장');persist();render();
       }
       toast('경기 결과와 개인 활약도를 저장했어요.');
-    },scoreContext(state.matches.find(x=>x.id===id)));
+    },scoreContext(state.matches.find(x=>x.id===id)),a==='edit-match-stats');
     return;
   }
   if(a==='match-pick-open'){requireMatchEditor();matchEditor.focusId=button.dataset.player;matchChampionSearch='';renderMatchEditor();return;}
