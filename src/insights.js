@@ -1,6 +1,6 @@
 import {LANES} from './domain.js';
 import {championById} from './champions.js';
-import {reportRows,performance} from './analysis.js';
+import {reportRows,performance,scoreContext} from './analysis.js';
 import {matchEntries,isDeletedMatch} from './match-stats.js';
 import {dayKey} from './league.js';
 
@@ -9,15 +9,16 @@ const mean=xs=>xs.length?xs.reduce((n,v)=>n+v,0)/xs.length:null;
 const round=x=>x==null?'—':String(Math.round(x*10)/10);
 const valid=m=>!isDeletedMatch(m)&&['blue','red'].includes(m.result);
 const champion=(m,id)=>championById.get(m.championPicks?.[id])?.name;
-export function ranked(m){
-  const rows=reportRows(m),stats=performance(rows),entries=matchEntries(m);
-  const scores=stats.map(s=>s.score);
+export function ranked(m,prior=scoreContext(m)){
+  const rows=reportRows(m);
+  if(rows.length!==10)return [];
+  const stats=performance(rows,prior),entries=matchEntries(m);
+  const order=stats.map((_,i)=>i).sort((a,b)=>stats[b].raw-stats[a].raw||
+    (rows[a].id<rows[b].id?-1:rows[a].id>rows[b].id?1:0));
   return rows.map((r,i)=>{
-    const team=entries[i].team,start=i<5?0:5,side=scores.slice(start,start+5);
-    const score=scores[i],rank=1+scores.filter(s=>s>score).length;
-    const mvp=valid(m)&&rank===1&&score>50;
-    const ace=valid(m)&&team!==m.result&&score===Math.max(...side)&&score>Math.min(...side);
-    return {...r,...stats[i],i,team,name:entries[i].player.name,rank,award:[mvp?'MVP':'',ace?'ACE':''].filter(Boolean).join(' · ')};
+    const team=entries[i].team,rank=order.indexOf(i)+1;
+    const leader=valid(m)&&order.find(j=>entries[j].team===team)===i;
+    return {...r,...stats[i],i,team,name:entries[i].player.name,rank,award:leader?(team===m.result?'MVP':'ACE'):''};
   });
 }
 
@@ -31,7 +32,7 @@ function metrics(r){
 function style(a,dev){
   if(a.slice(0,5).filter(Number.isFinite).length<4)return '지표 부족';
   if(a.every(v=>v!=null&&v>=48))return '육각형 인재';
-  if(dev>=15)return '도박형';
+  if(dev>=1.5)return '도박형';
   const names=['교전 지향형','하이퍼 캐리형','든든한 국밥형','살림꾼형','이니시에이터형'];
   const metrics=a.slice(0,5);
   return names[metrics.indexOf(Math.max(...metrics.filter(Number.isFinite)))];
@@ -61,7 +62,7 @@ export function analyze(period,id,lane,profile){
     if(rows[i])sample.push({...rows[i],match:m.id,role,pick,date:dayKey(m.createdAt),won});
   }
   const recent=sample.slice(-10),previous=sample.slice(-20,-10);
-  const avg=xs=>mean(xs.map(x=>x.score)),now=avg(recent),before=avg(previous);
+  const avg=xs=>xs.length?xs.reduce((n,x)=>n+Math.round(x.score*10),0)/(10*xs.length):null,now=avg(recent),before=avg(previous);
   const dev=recent.length>=5?Math.sqrt(mean(recent.map(r=>(r.score-now)**2))):null;
   const axes=dimensions.slice(0,5).map((_,j)=>mean(recent.map(r=>{
     const base=pool.get(r.role.id);
@@ -71,8 +72,8 @@ export function analyze(period,id,lane,profile){
       return v+ref?100*v/(v+ref):50;
     }).filter(Number.isFinite));
   }).filter(Number.isFinite)));
-  axes.push(dev==null?null:Math.max(0,100-4*dev));
-  const ordered=[...sample].sort((a,b)=>b.score-a.score);
+  axes.push(dev==null?null:Math.max(0,100-40*dev));
+  const ordered=[...sample].sort((a,b)=>b.raw-a.raw);
   const quality=s=>(s.w+2)/(s.n+4);
   const main=[...lanes.values()].filter(x=>x.n>=5).sort((a,b)=>quality(b)-quality(a)||b.n-a.n)[0];
   return {main,axes,now,before,dev,recent,previous,style:dev==null?'표본 부족':style(axes,dev),
@@ -90,7 +91,7 @@ const styleNotes={
   '지표 부족':'기록된 능력치가 부족해 유형을 판단하기 어려워요.'
 };
 export const styleNote=name=>styleNotes[name]||'';
-const axisHelp=['KDA와 분당 챔피언 피해량','분당 골드와 분당 CS','적은 데스와 분당 피해 감소량','분당 시야 점수와 와드 설치 수','킬 관여율과 분당 군중 제어 수치','100점에서 최근 활약도의 표준편차 1당 4점을 빼요. 최저 0점이에요.'];
+const axisHelp=['KDA와 분당 챔피언 피해량','분당 골드와 분당 CS','적은 데스와 분당 피해 감소량','분당 시야 점수와 와드 설치 수','킬 관여율과 분당 군중 제어 수치','100점에서 최근 활약도의 표준편차 0.1당 4점을 빼요. 최저 0점이에요.'];
 function radar(axes){
   const point=(i,v)=>[160+v*Math.sin(i*Math.PI/3),137-v*Math.cos(i*Math.PI/3)];
   const ring=a=>a.map((v,i)=>point(i,v)).join(' ');
@@ -105,12 +106,12 @@ function radar(axes){
 const record=x=>`${esc(x.name)} · ${x.n}전 ${x.w}승 (${Math.round(100*x.w/x.n)}%)`;
 export function insightsView(period,id,lane,profile){
   const a=analyze(period,id,lane,profile);
-  const game=r=>`<button class="peak-link" data-action="open-record" data-id="${esc(r.match)}">${r.date} · ${r.role.name} · ${esc(r.pick||'챔피언 미기록')} · ${r.won?'승':'패'} · ${r.score}점 ›</button>`;
+  const game=r=>`<button class="peak-link" data-action="open-record" data-id="${esc(r.match)}">${r.date} · ${r.role.name} · ${esc(r.pick||'챔피언 미기록')} · ${r.won?'승':'패'} · ${r.score.toFixed(1)}점 · ${r.grade} ›</button>`;
   return `<details open class="skill-box"><summary>개인 실력 분석 · ${a.count}경기 · ${a.style}</summary>
     <p>추천 주라인　${a.main?record(a.main):'표본 부족'} <small>활성 라인 5전 이상 · 승률에 2승 2패를 더해 비교</small></p>
     ${a.count?`<div class="skill-body"><div>${radar(a.axes)}<small>점선 50 · 라인 평균은 안정성 제외<br>항목을 누르면 계산 기준이 보여요.</small></div><div>
     <h3>최근 ${a.recent.length}경기 · ${a.style}</h3><p class="style-note">${styleNote(a.style)}</p>
-    <p>평균 활약도 ${round(a.now)}점 · 기복 지수 ${round(a.dev)}</p>
+    <p>평균 활약도 ${round(a.now)} / 10점 · 기복 지수 ${round(a.dev)}</p>
     <p>${a.previous.length===10?`이전 10경기 ${round(a.before)}점 → 최근 10경기 ${round(a.now)}점 (${a.now>a.before?'+':''}${round(a.now-a.before)})`:'10경기씩 비교하려면 분석 기록 '+(20-a.count)+'경기 필요'}</p>
     <p>고점　${game(a.peak)}</p><p>저점　${game(a.low)}</p>
 

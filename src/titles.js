@@ -2,7 +2,8 @@ import {evolve,evolutions} from './evolution.js';
 import {LANES,TIERS} from './domain.js';
 import {championById,signatureChampions} from './champions.js';
 import {dayKey,tierName} from './league.js';
-import {reportRows,performance} from './analysis.js';
+import {prepareScores} from './analysis.js';
+import {ranked as rankMatch} from './insights.js';
 import {chance,links} from './rating-model.js';
 
 export const ranks=['일반','희귀','영웅','전설','신화','시즌 한정','히든'];
@@ -36,7 +37,7 @@ const definitions=[
  ['loss5','우리 팀만 아니면 돼',0,'5연패',5,true],
  ['loss10','재앙의 시작',3,'10연패',10,true],
  ['bus','버스 탑승객',1,'활약도 하위 3명에 들고 5승',5,true],
- ['driver','면허 없는 기사',2,'경기 MVP로 5패',5,true],
+ ['driver','면허 없는 기사',2,'전체 활약도 1위로 5패',5,true],
  ['unlucky','억울한 사람',2,'패배팀 ACE 10회',10,true],
  ['tears','눈물의 에이스',2,'3경기 연속 패배팀 ACE',3,true],
  ['donate','협곡의 기부천사',0,'한 경기 15데스 이상',15,true],
@@ -115,6 +116,7 @@ function leaders(people,score,give){
 
 // Prefix checks preserve achievements even when a streak ends or win rate falls.
 export function collectTitles(league){
+  prepareScores(league.periods.flatMap(p=>p.records));
   const books=new Map();let order=0;
   for(const period of league.periods){
     if(period.off)continue;
@@ -123,9 +125,9 @@ export function collectTitles(league){
     for(const m of period.records){
       if(m.result!=='blue'&&m.result!=='red')continue;
       total++;order++;
-      const entries=[...m.blue,...m.red],report=reportRows(m);
-      const scores=report.length?performance(report).map(v=>v.score):[];
-      const best=Math.max(...scores),ranked=[...scores].sort((a,b)=>a-b);
+      const entries=[...m.blue,...m.red],report=rankMatch(m);
+      const scores=report.map(v=>v.raw);
+      const ranked=[...scores].sort((a,b)=>a-b);
       const day=dayKey(m.createdAt);
       const blueChance=chance(m.metrics.blueTotal-m.metrics.redTotal);
       for(const [i,{player,stat}] of entries.entries()){
@@ -196,15 +198,16 @@ export function collectTitles(league){
         if(won&&estimate<=.4)count(p,'lucky');
         if(won&&estimate<=.2)count(p,'miracle');
         if(!report.length){p.immortal=0;p.mvpRun=0;p.ace=0;evolve(p,m,period,role,pick,won,null,false,false,order);continue}
-        const row=report[i],mvp=scores[i]===best&&best>50;
-        const ace=!won&&scores[i]===Math.max(...scores.slice(side,side+5))&&scores[i]>Math.min(...scores.slice(side,side+5));
+        const row=report[i],mvp=row.award==='MVP';
+        const ace=row.award==='ACE';
         p.mvpRun=mvp?(p.mvpRun||0)+1:0;
         p.immortal=row.d===0?(p.immortal||0)+1:0;
         evolve(p,m,period,role,pick,won,row,mvp,ace,order);
         mark(p,'carry3',p.mvpRun);mark(p,'immortal',p.immortal);mark(p,'tank25',row.k);
         if(won&&!row.k&&row.d>=10)count(p,'passenger');
         if(!row.k&&!row.d&&row.assists>=20)count(p,'buddha');
-        if(mvp){mark(p,'disaster',++s.mvp);if(!won)count(p,'driver');if(won&&estimate<=.25)count(p,'secret3')}
+        if(mvp){mark(p,'disaster',++s.mvp);if(estimate<=.25)count(p,'secret3')}
+        if(!won&&row.rank===1)count(p,'driver');
         if(ace)count(p,'unlucky');
         p.ace=ace?p.ace+1:0;mark(p,'tears',p.ace);
         if(won&&scores[i]<=ranked[2]&&scores[i]<ranked[3])count(p,'bus');

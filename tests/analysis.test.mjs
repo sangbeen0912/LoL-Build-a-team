@@ -43,7 +43,7 @@ test('reject duplicate members, wrong sides, bad time, missing results and inval
   assert.throws(()=>prepareReport(m,rows,'blue','00:79'));
   assert.throws(()=>prepareReport(m,rows,'',''));
 });
-test('performance pairs opposing lanes, handles zero deaths, has no rating effect',()=>{
+test('performance uses own stats, handles zero deaths, has no rating effect',()=>{
   const match={...m,...prepareReport(m,rows,'red','')};
   const {analysis,...plain}=match;
   const after=computeLeague([match]),before=computeLeague([plain]);
@@ -53,7 +53,8 @@ test('performance pairs opposing lanes, handles zero deaths, has no rating effec
   const scores=performance(report);
   assert.ok(scores[0].score<scores[5].score);
   report[0].damage=99999;
-  assert.deepEqual(performance(report),scores);
+  assert.ok(performance(report)[0].score>scores[0].score);
+  assert.deepEqual(performance(report)[5],scores[5]);
   const equal=performance(report.map(r=>({...r,k:0,d:0,assists:0,gold:0})));
-  assert.ok(equal.every(s=>s.score===50&&s.kp===0));
+  assert.ok(equal.every(s=>s.score>=0&&s.score<=10&&s.kp===0));
 });

@@ -67,7 +67,7 @@ export function shareCard(m){
       label(championById.get(m.championPicks?.[player.id])?.name||'—',x+90,y+76,19,'#acbada',180);
       if(r){
         label(r.award,x+378,y+40,22,'#ffd76b',165);
-        label(`${r.k} / ${r.d} / ${r.assists}     ${r.score}점`,x+285,y+76,21,c,255);
+        label(`${r.k} / ${r.d} / ${r.assists}     ${r.score.toFixed(1)} ${r.grade}`,x+285,y+76,21,c,255);
       }
     });
   });

@@ -1,6 +1,7 @@
 import {champions} from './champions.js';
 import {LANES} from './domain.js';
 import {matchEntries} from './match-stats.js';
+import {scoreDetail,scoreLabel} from './score-view.js';
 import {ranked} from './insights.js';
 import {compare} from './record-view.js';
 import {fields,keys,mergeStats,prepareReport,reportRows} from './analysis.js';
@@ -12,7 +13,7 @@ const option=(value,label,selected)=>`<option value="${esc(value)}" ${selected==
 const labels={board:'점수판',kda:'KDA',...fields,gold:'상세 골드'};
 const button=(id,label,style='ghost')=>`<button type="button" class="btn compact ${style}" data-scan="${id}">${label}</button>`;
 const championOptions=champions.map(c=>option(c.id,c.name)).join('');
-export function openAnalysis(modal,showModal,match,players,save){
+export function openAnalysis(modal,showModal,match,players,save,prior){
   let scan,suggestPlayers;
   const load=async()=>{({scan,suggestPlayers}=await import('./capture-scan.js'))};
   const entries=matchEntries(match),saved=reportRows(match);
@@ -174,6 +175,12 @@ export function openAnalysis(modal,showModal,match,players,save){
   document.addEventListener('paste',e=>{if(alive()&&e.clipboardData?.files.length){e.preventDefault();run(()=>files([...e.clipboardData.files]))}},opts);
   window.addEventListener('pagehide',stop,opts);
   modal.addEventListener('click',e=>{
+    const preview=e.target.closest('[data-preview-score]');
+    if(preview){
+      const el=q('.score-preview');
+      el.innerHTML=q('#score-'+preview.dataset.previewScore).innerHTML;
+      el.scrollIntoView({block:'nearest'});return;
+    }
     const action=e.target.closest('[data-scan]')?.dataset.scan;
     if(!action||busy)return;
     if(stream&&!['share','cancel','reset'].includes(action))return;
@@ -190,7 +197,7 @@ export function openAnalysis(modal,showModal,match,players,save){
       if(action!=='review'||stream)return;
       const patch=prepareReport(match,rows,winner().value,time().value.trim());
       if(!q('.scan-preview').children.length){
-        q('.scan-preview').innerHTML=summary({...match,...patch},true);
+        q('.scan-preview').innerHTML=summary({...match,...patch},true,false,prior);
         act('review').textContent='확인 후 저장';q('.scan-preview').scrollIntoView({block:'nearest'});return;
       }
       if(!confirm('승패와 챔피언, 수치를 이 내용으로 저장할까요? 기존 경기 결과가 있으면 교체돼요.'))return;
@@ -202,12 +209,14 @@ export function openAnalysis(modal,showModal,match,players,save){
   if(saved.length)message('저장된 분석이에요. 새 점수판을 추가하면 초안이 교체돼요.');
 }
 
-export function summary(match,open=false,statsOnly=false){
-  const rows=ranked(match);if(!rows.length)return '';
+export function summary(match,open=false,statsOnly=false,prior){
+  const rows=ranked(match,prior);if(!rows.length)return '';
+  const review=rows.filter(r=>r.lowDamage).map(r=>esc(r.name)).join(' · ');
   const leaders=rows.filter(r=>r.award).map(r=>r.award+' '+esc(r.name)).join(' · ');
   return `<details class="scan-summary" ${open?'open':''}><summary>개인 활약도 · ${esc(rows[0].time)} ${match.result?(match.result==='blue'?'블루 승리':'레드 승리'):''} ${leaders}</summary>
+    ${review?`<p class="score-warning">챔피언 피해량 확인 권장 · ${review}</p>`:''}
     ${statsOnly?'':compare(rows)}
-    <p class="note">맞라인 비교 · 50점은 동률이에요. KDA, 딜량, 골드, CS, 킬 관여율, 시야, 포탑을 라인별로 가중하고 누락된 항목은 제외해요. 내전 티어에는 반영하지 않아요.</p>
+    <p class="note">점수를 누르면 평가 근거가 보여요. 10점 만점 · 승리 팀 1위 MVP · 패배 팀 1위 ACE · 개인 활약도는 내전 티어에 반영되지 않아요.</p>
     <div class="scan-grid"><table><thead><tr><th>순위</th><th>멤버</th><th>활약도</th><th>킬 관여</th>${keys.map(k=>`<th>${fields[k]}</th>`).join('')}</tr></thead><tbody>
-    ${[...rows].sort((a,b)=>a.rank-b.rank).map(r=>`<tr class="${r.team}"><td>${r.rank}</td><td>${esc(r.name)}</td><td>${r.award} ${r.score}점</td><td>${r.kp}%</td>${keys.map(k=>`<td>${r[k]?.toLocaleString()??'—'}</td>`).join('')}</tr>`).join('')}</tbody></table></div></details>`;
+    ${[...rows].sort((a,b)=>a.rank-b.rank).map(r=>`<tr class="${r.team}"><td>${r.rank}</td><td>${esc(r.name)}</td><td><button type="button" class="score-btn" ${statsOnly?`data-action="score-detail" data-id="${esc(match.id)}" data-index="${r.i}"`:`data-preview-score="${r.i}"`}>${scoreLabel(r)}</button></td><td>${r.kp}%</td>${keys.map(k=>`<td>${r[k]?.toLocaleString()??'—'}</td>`).join('')}</tr>`).join('')}</tbody></table></div>${statsOnly?'':`<div class="score-preview"></div>${rows.map(r=>`<template id="score-${r.i}">${scoreDetail(r)}</template>`).join('')}`}</details>`;
 }

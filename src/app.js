@@ -1,5 +1,6 @@
 import {summary,openAnalysis} from './analysis-ui.js';
-import {parseAliases} from './analysis.js';
+import {parseAliases,scoreContext} from './analysis.js';
+import {scoreDetail,scoreLabel} from './score-view.js';
 import {collectTitles,customKey,describe} from './titles.js';
 import {badge,collection,titleAdmin} from './title-view.js';
 import {releaseCorrections} from './rating-patch.js';
@@ -252,7 +253,7 @@ async function titleAction(a,id,value){
   toast('칭호를 지급했어요.');
 }
 let ratingCorrections=[],correctionVersion=0;
-function resetLeague(){profilePeriod='';profileLane='';profileTab='overview';recordTabs.clear();recordQuery='';if(modal.querySelector('#record-memo,.share-card'))modal.close();resetHonors();if(modal.classList.contains('scan-dialog'))modal.close();correctionVersion++;ratingCorrections=[];directoryId='';homeSeason='';archivedView=false;setting='general';statTab='league';optionsOpen=false;openedDates.clear();view={};day='';closedDays.clear();weight='auto';historyPeriod='';picks=null;}
+function resetLeague(){profilePeriod='';profileLane='';profileTab='overview';recordTabs.clear();recordQuery='';if(modal.querySelector('#record-memo,.share-card,.score-report'))modal.close();resetHonors();if(modal.classList.contains('scan-dialog'))modal.close();correctionVersion++;ratingCorrections=[];directoryId='';homeSeason='';archivedView=false;setting='general';statTab='league';optionsOpen=false;openedDates.clear();view={};day='';closedDays.clear();weight='auto';historyPeriod='';picks=null;}
 function weighted(players){return rated(players,league.periods.at(-1),weight);}
 function filteredRecords(){return league.periods[historyPeriod]?.records||state.matches;}
 function pointChange(m,id){
@@ -551,7 +552,7 @@ function historyCard(m,number){
     return `<div class="duel-side ${color}">${recordedChampion(m,p)}
       <span><b>${m.metrics.captains?.[color]===p.player.id?'★ ':''}${escape(p.player.name)}</b>
       <small>${tier(p.stat)} ${pointChange(m,p.player.id)}</small></span>
-      ${r?`<span>${r.k}/${r.d}/${r.assists}<small>${r.award?`<strong>${r.award}</strong> `:''}${r.score}점</small></span>`:''}</div>`;
+      ${r?`<span>${r.k}/${r.d}/${r.assists}<small><button class="score-btn" data-action="score-detail" data-id="${id}" data-index="${r.i}" aria-label="${escape(r.name)} 활약도 상세">${scoreLabel(r)}</button></small></span>`:''}</div>`;
   }
   const act=(label,a,css='ghost',extra='')=>btn(label,a,'compact '+css,`data-id="${id}" ${extra}`);
   const more=(label,body)=>`<details class="match-menu"><summary>${label} ▾</summary><div>${body}</div></details>`;
@@ -888,6 +889,12 @@ async function action(button){const a=button.dataset.action,id=button.dataset.id
   if(a==='stats-view'){statView=button.dataset.value;statSearch='';statPerson='all';render();return;}
   if(a==='stats-person-detail'){statView='playerChampions';statPerson=id;statSearch='';statMinGames=1;render();return;}
   if(a==='match-champions')return showMatchChampions(id,button.dataset.player||null);
+  if(a==='score-detail'){
+    const m=state.matches.find(m=>m.id===id);
+    const r=m&&ranked(m)[index];
+    if(r)showModal('개인 활약도',scoreDetail(r));
+    return;
+  }
   if(a==='scan-match'){
     if(!isAdmin())throw Error('운영자만 경기 결과를 기록할 수 있어요.');
     const base=clone(requireActiveMatch(state.matches.find(m=>m.id===id))),scope=groupId,account=user?.uid;
@@ -899,7 +906,7 @@ async function action(button){const a=button.dataset.action,id=button.dataset.id
         Object.assign(m,patch);invalidate();addActivity('경기 결과 분석 저장');persist();render();
       }
       toast('경기 결과와 개인 활약도를 저장했어요.');
-    });
+    },scoreContext(state.matches.find(x=>x.id===id)));
     return;
   }
   if(a==='match-pick-open'){requireMatchEditor();matchEditor.focusId=button.dataset.player;matchChampionSearch='';renderMatchEditor();return;}

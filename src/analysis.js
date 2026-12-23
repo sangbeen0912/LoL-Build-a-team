@@ -1,3 +1,5 @@
+import {historyModel,modelVersion} from './performance.js';
+export {performance} from './performance.js';
 import {matchEntries,validateChampionPicks} from './match-stats.js';
 export const fields={k:'킬',d:'데스',assists:'도움',cs:'CS',gold:'골드',damage:'딜량',vision:'시야',cc:'군중 제어',heal:'회복',taken:'받은 피해',blocked:'피해 감소',wards:'와드 설치',clears:'와드 제거',towers:'포탑'};
 export const keys=Object.keys(fields);
@@ -52,7 +54,7 @@ export function prepareReport(match,rows,result,time){
   });
   const error=validateChampionPicks(match,picks);if(error)throw Error(error);
   // Compact, versioned rows use immutable match order. No image data or aliases.
-  return {result,championPicks:picks,analysis:JSON.stringify({v:1,time,rows:ordered})};
+  return {result,championPicks:picks,analysis:JSON.stringify({v:1,model:modelVersion,time,rows:ordered})};
 }
 export function reportRows(match){
   if(!match?.analysis)return [];
@@ -62,20 +64,20 @@ export function reportRows(match){
     return matchEntries(match).map(({player},i)=>({id:player.id,champ:match.championPicks?.[player.id],time,...Object.fromEntries(keys.map((k,j)=>[k,rows[i][j]]))}));
   }catch{return []}
 }
-// Compare opposing lanes, omitting any metric missing for either side.
-const weights=[[15,25,20,15,10,5,10],[15,15,15,10,20,10,15],[15,30,20,15,10,5,5],[15,35,20,15,5,5,5],[15,5,5,0,30,30,15]];
-export function performance(rows){
-  const metrics=rows.map((r,i)=>{
-    const start=i<5?0:5,total=rows.slice(start,start+5).reduce((n,p)=>n+p.k,0);
-    return [(r.k+r.assists)/Math.max(1,r.d),r.damage,r.gold,r.cs,total?(r.k+r.assists)/total:0,r.vision,r.towers];
-  });
-  return metrics.map((a,i)=>{
-    const b=metrics[(i+5)%10];
-    let sum=0,used=0;
-    for(const [j,w] of weights[i%5].entries()){
-      if(a[j]==null||b[j]==null)continue;
-      sum+=w*(a[j]+b[j]?a[j]/(a[j]+b[j]):.5);used+=w;
-    }
-    return {score:Math.round(100*sum/used),kp:Math.round(a[4]*100)};
-  });
+
+// Keep version-one reports intact. An absent model uses the retroactive v2 rules.
+// Match identity keeps room histories separate, including simultaneous demo sessions.
+const contexts=new WeakMap();
+export const scoreContext=m=>contexts.get(m);
+export function prepareScores(matches){
+  const model=historyModel();
+  const ordered=[...matches].sort((a,b)=>a.createdAt-b.createdAt);
+  for(let i=0;i<ordered.length;){
+    const prior=model.snapshot(),at=ordered[i].createdAt;
+    do{
+      const m=ordered[i++];
+      contexts.set(m,prior);
+      if(!m.deleted&&['blue','red'].includes(m.result))model.add(reportRows(m));
+    }while(i<ordered.length&&ordered[i].createdAt===at);
+  }
 }

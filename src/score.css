@@ -1,0 +1,22 @@
+.score-report{font-variant-numeric:tabular-nums;min-width:0;text-align:left}
+.score-report header,.score-report summary{display:flex;align-items:center;gap:10px;justify-content:space-between}
+.score-report header{background:#202d45;border-radius:8px;padding:14px;margin:6px 0 12px}
+.score-report header>div:last-child{text-align:right;color:#a2ccff;font-weight:700;font-size:20px}
+.score-report h3,.score-report p{margin:6px 0;overflow-wrap:anywhere}
+.score-report header small{display:block;font-size:12px;color:#c2cde1;font-weight:400}
+.score-report details{border-bottom:1px solid #384155;padding:6px 0}
+.score-report details p,.score-report .note{line-height:1.65;font-size:12px;color:#b6c4db}
+.score-report summary{cursor:pointer;font-size:13px;min-height:31px}
+.score-report summary span{width:78px}
+.score-report summary span:before{content:'▸ ';color:#88aee2}
+.score-report details[open] summary span:before{content:'▾ '}
+.score-report summary small{width:47px;text-align:right;color:#abbad4}
+.score-report progress{flex:1;min-width:0;width:100%;height:8px;accent-color:#80b5ff}
+.score-warning{font-size:13px;color:#ffd184;line-height:1.5}
+.score-strength{color:#72e1cc;font-size:13px}
+.duel .score-btn,.scan-grid .score-btn{border:0;padding:3px;color:#abd0ff;background:transparent;cursor:pointer;font-weight:bold;text-decoration:underline;text-decoration-style:dotted;text-underline-offset:3px;white-space:nowrap}
+.score-btn:hover,.score-btn:focus-visible{background:#314159}
+.score-btn strong,.score-report strong{color:#ffcd76}
+.scan-summary>.score-preview:not(:empty){margin:12px auto;max-width:560px}
+.desk .duel-side .score-btn b{display:inline}
+@media(max-width:640px){.duel .score-btn{font-size:10px;padding:2px 0}.desk .duel-side>span:nth-child(3){flex-wrap:wrap}}
