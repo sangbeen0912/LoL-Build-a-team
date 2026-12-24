@@ -24,3 +24,41 @@
 .battle-slot .fighter .honor{display:block;font-size:11px;line-height:15px;max-width:150px}
 .battle-slot.red .fighter .honor{margin-left:auto}
 @media(max-width:680px){.honor-list{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.honor-card{padding:12px 9px}.honor-card strong{font-size:14px}.honor-card p{font-size:12px}.honor-card>div{gap:4px}.honors .segments button{font-size:12px;padding:7px}.battle-slot .fighter .honor{font-size:10px;max-width:84px}.honors .title-progress small{font-size:10px}}
+
+/* Collection controls and status markers */
+.honors .award-meter{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.honors .award-meter p{font-size:13px;margin:0;color:#b9c9df}
+.honors .award-meter b{color:#e9f2ff;margin-left:6px;font-variant-numeric:tabular-nums}
+.honors .award-meter progress{flex:1;min-width:92px;max-width:320px;accent-color:#68d9c0}
+.honors .award-tools select{min-width:0;height:38px}
+.honors .award-tools input{border-radius:6px;height:38px}
+.honors .award-results{align-items:stretch;scrollbar-gutter:stable}
+.honors .award-results .award-tags{display:flex;gap:4px;flex-wrap:wrap;margin-left:auto}
+.honors .award-tags:empty{display:none}
+.honors .award-tag{display:inline-block;border-radius:4px;background:#31394a;color:#dbe6ff;font:700 11px/1.5 system-ui;padding:2px 6px;white-space:nowrap}
+.honors .award-tag.wearing{background:#28589a;color:#f2f8ff}
+.honors .award-tag.held{background:#18423e;color:#93efda}
+.honors .award-tag.fresh{background:#82354a;color:#ffe1ec}
+.honors .award-tag.close{background:#593f1c;color:#ffdb98}
+.honors .award-results :is(.honor-card,.evo-tile):has(.wearing){box-shadow:inset 0 0 0 1px #6aabff}
+.honors .growth-list{grid-template-columns:repeat(auto-fill,minmax(min(224px,100%),1fr))}
+.honors .growth-list .evo-tile{justify-content:flex-start}
+.honors .growth-list progress{width:100%;margin-top:auto}
+.honors .atlas .atlas-art{display:flex;flex-direction:column;align-items:flex-start;justify-content:space-between;position:relative;width:100%;aspect-ratio:1;gap:0}
+.honors .atlas-art img{position:absolute;inset:0}
+.honors .atlas-art em{position:relative;margin:2px;font-size:10px;padding:1px 4px}
+.honors .atlas-art .held{display:none}
+.honors .atlas progress{width:90%;height:5px;margin-top:auto}
+.honors .award-results .title-progress{gap:4px}
+.honors .award-results .title-progress small{white-space:nowrap}
+@media(max-width:640px){
+  .honors .award-tools{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+  .honors .award-tools input{grid-column:1/-1;width:100%}
+  .honors .award-tools select{width:100%;font-size:12px;padding:0 3px}
+  .honors .award-results .honor-card{padding:10px;overflow-wrap:anywhere}
+  .honors .award-results .honor-card strong{font-size:14px}
+  .honors .award-results .honor-card>div{gap:4px}
+  .honors .award-results .award-tag{font-size:10px;padding:1px 4px}
+  .honors .award-meter{gap:5px}
+  .honors .award-meter progress{flex-basis:100%;max-width:none}
+}

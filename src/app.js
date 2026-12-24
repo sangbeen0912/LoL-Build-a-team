@@ -14,6 +14,7 @@ import {visibleGroups,firstGroup,deletionSurvivor} from './preferences.js';
 import { LANES, TIERS, tierKey, tierLabel, laneName, points, validatePlayer, summarize, demoState, arrangementError, swapAssignments, swapTeamColors } from './domain.js';
 import { icon } from './icons.js';
 import {showcase,trackDetail} from './evolution-view.js';
+import {recentTitles} from './title-order.js';
 import {tracks,evolutions} from './evolution.js';
 import { CloudStore,changeDisplay } from './cloud.js';
 import { validateSignup, authError, resetConfirmation } from './auth.js';
@@ -44,13 +45,13 @@ import {growth} from './evolution-view.js';
 import {daily,matchesQuery,shareCard,compare} from './record-view.js';
 let free=null,draftUndo=[],recordQuery='';
 let historyToday=dayKey(Date.now()),openedDates=new Set();
-let honorFilter='all',achievements=new Map(),equipped=new Map(),honorScope='',honorReady=false;
+let honorFilter='all',honorSort='earned',achievements=new Map(),equipped=new Map(),honorScope='',honorReady=false;
 let loaded=new Set(),pendingGrants=new Set(),honorRetry=0;
 let newAward=null;
 function resetHonors(){
   newAward=null;
   if(modal.querySelector('.evo-info'))modal.close();
-  loaded.clear();honorScope='';honorReady=false;honorFilter='all';pendingGrants=new Set();honorRetry=0;
+  loaded.clear();honorScope='';honorReady=false;honorFilter='all';honorSort='earned';pendingGrants=new Set();honorRetry=0;
 }
 function watchHonors(){
   if(!groupId||!group||!loaded.has('members')||!loaded.has('players'))return;
@@ -100,12 +101,17 @@ function updateHonors(){
   }
   const me=ownProfile();
   if(!me)return;
-  const key='title-notice:'+JSON.stringify([user?.uid,groupId,me.id]);
+  const scopeKey=JSON.stringify([user?.uid,groupId,me.id]);
+  const key='title-notice:'+scopeKey;
   try{
-    const seen=new Set(JSON.parse(localStorage.getItem(key)||'[]'));
+    const previous=localStorage.getItem(key);
+    const seen=new Set(JSON.parse(previous||'[]'));
     const fresh=(state.titleBooks?.find(b=>b.id===me.id)?.keys||[]).filter(k=>!seen.has(k)&&describe(k,league.periods));
-    if(!fresh.length)return;
+    const first=previous===null;
+    if(first||fresh.length)recentTitles(localStorage,scopeKey,fresh,first);
+    if(!fresh.length){if(first)localStorage.setItem(key,'[]');return}
     localStorage.setItem(key,JSON.stringify([...seen,...fresh]));
+    if(first)return;
     const latest=fresh.map(k=>evolutions.get(k)).filter(Boolean).sort((a,b)=>b.rank-a.rank)[0];
     if(latest)newAward={id:me.id,item:latest,others:fresh.length-1};
     const scope=state;
@@ -176,27 +182,35 @@ document.addEventListener('click',e=>{
 window.addEventListener('resize',hideTip);
 
 function filterHonors(){
+  const list=root.querySelector('.honors .award-results');
+  if(!list)return;
   const read=id=>root.querySelector('#'+id)?.value||'';
   const clean=s=>s.toLowerCase().replaceAll(' ','');
-  const stage=read('atlas-stage'),grade=read('award-grade'),status=read('award-state');
-  for(const tile of root.querySelectorAll('.atlas .evo-tile')){
-    const t=tracks.get(tile.dataset.value);
-    tile.hidden=!!(stage&&tile.dataset.stage!==stage)||!clean(t.label+t.champ+t.stages.at(-1).name).includes(clean(read('atlas-search')));
-  }
-  for(const card of root.querySelectorAll('.honor-card')){
+  const stage=read('atlas-stage'),grade=read('award-grade'),status=read('award-state'),kind=read('growth-kind');
+  const query=clean(read('atlas-search')||read('award-query')||read('growth-query'));
+  for(const card of list.children){
     const d=card.dataset;
-    card.hidden=!!((status==='custom'?d.custom!=='1':status&&status!==d.owned)||(grade&&grade!==d.rank)||
-      !clean(card.querySelector('strong').textContent).includes(clean(read('award-query'))));
+    const t=tracks.get(d.value);
+    const type=d.secret==='1'?'secret':t?.branch?'branch':'regular';
+    const text=t?[t.label,t.champ,...t.stages.map(c=>c.name)].join(' '):card.querySelector('strong')?.textContent||'';
+    card.hidden=!!((status==='custom'?d.custom!=='1':status&&status!==d.owned)||
+      (stage&&stage!==d.stage)||(grade&&grade!==d.rank)||(kind&&kind!==type)||!clean(text).includes(query));
   }
-  const list=root.querySelector('.honors .atlas,.honors .honor-list');
-  if(list){
-    list.scrollTop=0;
-    const empty=list.parentElement.querySelector('.filter-empty');
-    if(!list.querySelector(':scope > :not([hidden])')){
-      if(!empty)list.insertAdjacentHTML('afterend','<p class="filter-empty note">조건에 맞는 칭호가 없어요.</p>');
-    }else empty?.remove();
-  }
+  list.scrollTop=0;
+  const next=root.querySelector('.award-next');
+  if(next)next.hidden=!!(query||grade||status);
+  const empty=list.parentElement.querySelector('.filter-empty');
+  if(!list.querySelector(':scope > :not([hidden])')){
+    if(!empty)list.insertAdjacentHTML('afterend','<p class="filter-empty note">조건에 맞는 칭호가 없어요.</p>');
+  }else empty?.remove();
 }
+document.addEventListener('change',e=>{
+  if(e.target.id!=='award-sort')return;
+  honorSort=e.target.value;
+  render();
+  root.querySelector('#award-sort')?.focus({preventScroll:true});
+  filterHonors();
+});
 for(const event of ['input','change'])document.addEventListener(event,e=>{if(e.target.closest('.ui-filters'))filterHonors()});
 document.addEventListener('click',e=>{
   for(const menu of document.querySelectorAll('.match-menu[open]'))if(!menu.contains(e.target)||e.target.closest('button'))menu.open=false;
@@ -209,7 +223,9 @@ function myTitles(){
     ${btn('기록 보기','title-track','compact ghost',`data-id="${escape(id)}" data-value="${item.id}"`)}
     ${btn('장착하기','title-equip','compact primary',`data-id="${escape(id)}" data-value="${item.key}"`)}
     ${btn('확인','title-noted','compact ghost')}</section>`:'';
-  return notice+collection({person:ownProfile(),books:state.titleBooks||[],earned:achievements,periods:league.periods,equipped,filter:honorFilter,online:!!groupId,pins:pinsFor(ownProfile()?.id)});
+  let recent=new Map();
+  try{if(id)recent=recentTitles(localStorage,JSON.stringify([user?.uid,groupId,id]))}catch{}
+  return notice+collection({sort:honorSort,recent,person:ownProfile(),books:state.titleBooks||[],earned:achievements,periods:league.periods,equipped,filter:honorFilter,online:!!groupId,pins:pinsFor(ownProfile()?.id)});
 }
 async function titleAction(a,id,value){
   if(a==='title-noted'){newAward=null;render();return}
@@ -316,7 +332,7 @@ function render(){
   const samePage=previousPage===context;
   previousPage=context;
   const retained=samePage?[...root.querySelectorAll('.ui-filters input,.ui-filters select,#season-search')].map(el=>[el.id,el.value]):[];
-  const scrollAreas=['.honor-list','.atlas','.ladder>div','.scan-grid'];
+  const scrollAreas=['.honor-list','.atlas','.growth-list','.ladder>div','.scan-grid'];
   const locations=samePage?scrollAreas.map(sel=>root.querySelector(sel)?.scrollTop||0):[];
   league=computeLeague(state.matches,state.seasonEvents,ratingCorrections);
   updateHonors();
