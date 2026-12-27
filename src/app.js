@@ -21,7 +21,7 @@ import {showcase,trackDetail} from './evolution-view.js';
 import {recentTitles} from './title-order.js';
 import {tracks,evolutions} from './evolution.js';
 import { CloudStore,changeDisplay } from './cloud.js';
-import { validateSignup, authError, resetConfirmation } from './auth.js';
+import { validateSignup, authError, playerSaveError, resetConfirmation } from './auth.js';
 
 const root=document.querySelector('#app'), modal=document.querySelector('#modal');
 const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -661,7 +661,14 @@ function readEditor(){if(!editor)return;editor.name=modal.querySelector('#player
   const s=editor.stats.find(s=>s.lane===editorLane);const enabled=modal.querySelector('#lane-active');if(enabled){if(enabled.checked)delete s.disabled;else s.disabled=true}
   if(modal.querySelector('#player-lp'))s.lp=Number(modal.querySelector('#player-lp').value);}
 async function savePlayer(){readEditor();setChoices(editor,...choices(editor).map(s=>s.lane));const error=validatePlayer(editor);if(error){modal.querySelector('#editor-error').textContent=error;return;}const {isNew,...p}=editor;p.name=p.name.trim();p.updatedAt=Date.now();p.archived??=false;
-  if(groupId)await cloud.savePlayer(p,isNew);else{const i=state.players.findIndex(x=>x.id===p.id);if(i<0)state.players.push(p);else state.players[i]=p;addActivity(`${p.name} · ${isNew?'멤버 등록':'라인별 티어 수정'}`);persist();}
+  if(groupId){
+    try {await cloud.savePlayer(p,isNew);}
+    catch(error){
+      const message=playerSaveError(error,isAdmin());
+      if(!message)throw error;
+      throw new Error(message,{cause:error});
+    }
+  }else{const i=state.players.findIndex(x=>x.id===p.id);if(i<0)state.players.push(p);else state.players[i]=p;addActivity(`${p.name} · ${isNew?'멤버 등록':'라인별 티어 수정'}`);persist();}
   invalidate();modal.close();editor=null;render();toast('멤버 정보를 저장했어요.');
 }
 function showLogin(){
@@ -981,7 +988,7 @@ async function action(button){const a=button.dataset.action,id=button.dataset.id
   if(a==='do-local-reset'){if(groupId)return;try{localStorage.setItem('teambuild-local-backup',JSON.stringify(state));}catch{}state=button.dataset.kind==='empty'?{name:'나의 내전 모임',players:[],matches:[],activity:[],selected:[]}:demoState();state.players.forEach(p=>p.archived=false);selected=new Set(state.selected);locks={};teamLocks={};different=[['','']];same=[['','']];invalidate();persist();modal.close();render();toast('명단을 준비했어요.');return;}
 }
 async function safe(fn,button){if(button?.dataset.busy)return;if(button){button.dataset.busy='true';button.disabled=true;}try{await fn();}catch(error){const msg=friendlyError(error);const inline=modal.querySelector('#auth-error,#editor-error,#import-error,#match-error');if(modal.open&&inline)inline.textContent=msg;else toast(msg);console.error(error.code||error.message);}finally{if(button?.isConnected){button.disabled=false;delete button.dataset.busy;}}}
-function friendlyError(error){return authError(error)||(error.code==='permission-denied'?'수정 권한이 없거나 Firebase 접근 규칙을 확인해야 해요.':error.message)||'처리하지 못했어요. 다시 시도해주세요.';}
+function friendlyError(error){return authError(error)||(error.code==='permission-denied'?'Firebase에서 요청을 거절했어요. 현재 계정의 모임 권한과 입력 내용을 확인해주세요.':error.message)||'처리하지 못했어요. 다시 시도해주세요.';}
 modal.addEventListener('click',event=>{if(event.target.closest('.more-links a'))modal.close();});
 document.addEventListener('click',event=>{const b=event.target.closest('button[data-action]');if(!b||b.disabled)return;event.preventDefault();safe(()=>action(b),b);});
 modal.addEventListener('change',event=>{

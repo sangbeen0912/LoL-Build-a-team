@@ -28,4 +28,12 @@ export function authError(error) {
   return messages[error?.code] || null;
 }
 
+export function playerSaveError(error,admin){
+  if(error?.code==='unauthenticated')return '멤버 정보를 저장하지 못했어요. 다시 로그인해주세요.';
+  if(error?.code!=='permission-denied')return null;
+  return admin
+    ? '멤버 정보를 저장하지 못했어요. 라인·티어, 닉네임, 시그니쳐를 확인해주세요. 계속 실패하면 모임 권한과 Firebase 저장 규칙을 확인해주세요.'
+    : '멤버 정보를 저장하지 못했어요. 내 계정에 연결된 프로필과 입력 내용을 확인해주세요. 다른 멤버의 정보는 운영자만 수정할 수 있어요.';
+}
+
 export const resetConfirmation='가입된 이메일이라면 비밀번호 재설정 메일이 발송돼요. 받은편지함과 스팸함을 확인해주세요.';

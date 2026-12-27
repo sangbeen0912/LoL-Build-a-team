@@ -11,21 +11,25 @@ service cloud.firestore {
     function owner(g) { return signed() && get(/databases/$(database)/documents/groups/$(g)).data.ownerUid == request.auth.uid; }
     function admin(g) { return member(g) && (owner(g) || get(/databases/$(database)/documents/groups/$(g)/members/$(request.auth.uid)).data.role == 'admin'); }
     function smallString(s,n) { return s is string && s.size() > 0 && s.size() <= n; }
+    // Each required field is accessed directly. Missing fields fail closed.
     function validStat(s) {
+      let division = s.division;
+      let lp = s.lp;
       return s.keys().hasOnly(['lane','tier','division','lp','preferred','disabled'])
-        && s.get('disabled',false) is bool
-        && s.keys().hasAll(['lane','tier','division','lp','preferred'])
-        && s.lane in ['top','jungle','mid','adc','support'] && s.preferred is bool
-        && s.tier in ['아이언','브론즈','실버','골드','플래티넘','에메랄드','다이아몬드','마스터','그랜드마스터','챌린저']
-        && s.division is int && s.division >= 1 && s.division <= 4
-        && s.lp is number && s.lp >= 0 && s.lp <= 3000;
+        && s.get('disabled',false) is bool && s.preferred is bool
+        && s.lane.matches('^(top|jungle|mid|adc|support)$')
+        && s.tier.matches('^(아이언|브론즈|실버|골드|플래티넘|에메랄드|다이아몬드|마스터|그랜드마스터|챌린저)$')
+        && division is int && division >= 1 && division <= 4
+        && lp is number && lp >= 0 && lp <= 3000;
     }
     function validStats(s) {
-      return s is list && s.size() >= 1 && s.size() <= 5 && validStat(s[0])
-        && (s.size()<2 || (validStat(s[1]) && s[1].lane != s[0].lane))
-        && (s.size()<3 || (validStat(s[2]) && s[2].lane != s[0].lane && s[2].lane != s[1].lane))
-        && (s.size()<4 || (validStat(s[3]) && s[3].lane != s[0].lane && s[3].lane != s[1].lane && s[3].lane != s[2].lane))
-        && (s.size()<5 || (validStat(s[4]) && s[4].lane != s[0].lane && s[4].lane != s[1].lane && s[4].lane != s[2].lane && s[4].lane != s[3].lane));
+      let n = s.size();
+      // Distinct placeholders for unused slots keep the uniqueness check linear.
+      return s is list && n >= 1 && n <= 5 && validStat(s[0])
+        && (n < 2 || validStat(s[1])) && (n < 3 || validStat(s[2]))
+        && (n < 4 || validStat(s[3])) && (n < 5 || validStat(s[4]))
+        && [s[0].lane, n > 1 ? s[1].lane : '2', n > 2 ? s[2].lane : '3',
+            n > 3 ? s[3].lane : '4', n > 4 ? s[4].lane : '5'].toSet().size() == 5;
     }
     // Player most3 is optional for old records: ordered unique champion IDs, max 3.
     function validMost3(ids) {
