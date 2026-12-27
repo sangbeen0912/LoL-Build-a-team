@@ -30,7 +30,7 @@ test('every recommendation uses ten people once with all five registered lanes',
 });
 test('reported missing role is understandable',()=>{
   const players=sample().map(p=>({...p,stats:p.stats.filter(s=>s.lane!=='support')}));
-  assert.match(buildTeams(players).error,/서포터/);
+  assert.match(buildTeams(players,{mode:'strict'}).error,/서포터/);
 });
 test('lane locks and different-team constraint are respected',()=>{
   const players=sample(), pair=[players[0].id,players[1].id];

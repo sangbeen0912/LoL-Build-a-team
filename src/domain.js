@@ -29,6 +29,18 @@ export function validatePlayer(player) {
   }
   return null;
 }
+import {available,estimate,laneCounts,modes,roleFor} from './lane-queue.js';
+import {solveQueue} from './queue-solver.js';
+export function laneStat(player,lane,options={}){
+  if(!Object.hasOwn(modes,options.mode))return player.stats.find(s=>s.lane===lane);
+  if(!available(player,lane,options.mode))return;
+  const stat=player.stats.find(s=>s.lane===lane)||options.estimates?.[player.id]?.[lane]||
+    estimate(player,lane,LANES,TIERS,points);
+  if(stat)return {...stat,assignment:roleFor(player,lane)};
+}
+export function laneStats(player,options){
+  return LANES.map(l=>laneStat(player,l.id,options)).filter(s=>s&&!s.disabled);
+}
 import {teamBonus} from './rating-model.js';
 
 export function summarize(blue, red, mode = 'balance', synergy) {
@@ -36,8 +48,8 @@ export function summarize(blue, red, mode = 'balance', synergy) {
   const blueTotal = blueBonus + blue.reduce((sum, p) => sum + points(p.stat), 0);
   const redTotal = redBonus + red.reduce((sum, p) => sum + points(p.stat), 0);
   const gaps = blue.map((p, i) => Math.abs(points(p.stat) - points(red[i].stat)));
-  const preferencePenalty = [...blue,...red].filter(p => !p.stat.preferred).length;
-  return { blueTotal, redTotal, ...(synergy?.length?{blueBonus,redBonus}:{}), totalGap:Math.abs(blueTotal-redTotal), laneGap:gaps.reduce((a,b)=>a+b,0)/5, maxGap:Math.max(...gaps), preferenceCount:10-preferencePenalty,
+  const preferencePenalty = [...blue,...red].filter(p => p.stat.assignment?p.stat.assignment!=='primary':!p.stat.preferred).length;
+  return { blueTotal, redTotal, ...(blue[0]?.stat.assignment?laneCounts(blue,red):{}), ...(synergy?.length?{blueBonus,redBonus}:{}), totalGap:Math.abs(blueTotal-redTotal), laneGap:gaps.reduce((a,b)=>a+b,0)/5, maxGap:Math.max(...gaps), preferenceCount:10-preferencePenalty,
     score:Math.abs(blueTotal-redTotal)*3 + gaps.reduce((a,b)=>a+b,0)*.45 + Math.max(...gaps)*.25 + preferencePenalty*(mode === 'preference' ? 600 : 50) };
 }
 // Compare draft recommendations lexicographically; historical metrics stay intact.
@@ -49,6 +61,7 @@ export function compareTeamMetrics(a, b, mode = 'balance') {
   return a.laneGap-b.laneGap || a.maxGap-b.maxGap || preferenceDifference;
 }
 export function buildTeams(players, options = {}) {
+  options={mode:'ranked',...options};
   if (players.length !== 10) return { error:'팀 편성에는 정확히 10명이 필요해요.', results:[] };
   if (new Set(players.map(p=>p.id)).size !== 10 || players.some(p => validatePlayer(p))) return { error:'멤버 정보를 확인해주세요.', results:[] };
   const optionError = placementOptionsError(players, options);
@@ -56,11 +69,12 @@ export function buildTeams(players, options = {}) {
   const locks = options.locks || {}, teamLocks = options.teamLocks || {};
   const hasTeamLocks = players.some(p=>teamLocks[p.id]);
   const candidates = LANES.map(lane => players.flatMap((player, index) => {
-    const stat = player.stats.find(s=>s.lane === lane.id);
+    const stat = laneStat(player,lane.id,options);
     return stat && !stat.disabled && (!locks[player.id] || locks[player.id] === lane.id) ? [{ index, player, stat, lane:lane.id }] : [];
   }));
   const shortage = LANES.filter((_, i)=>candidates[i].length < 2);
   if (shortage.length) return { error:`${shortage.map(l=>l.name).join(', ')} 가능한 멤버가 부족해요. 각 라인에 2명 이상 필요해요.`, results:[] };
+  if(Object.hasOwn(modes,options.mode))return solveQueue(players,candidates,options,points,summarize);
   const order = [0,1,2,3,4].sort((a,b)=>candidates[a].length-candidates[b].length);
   const blue = Array(5), red = Array(5), best = [];
   const different = options.different || [];
@@ -125,7 +139,8 @@ export function placementOptionsError(players, options = {}) {
   for(const p of players){
     if(p.stats.every(s=>s.disabled))return p.name+'의 활성 라인이 없어요. 한 라인 이상 활성화해주세요.';
     if(locks[p.id]&&p.stats.some(s=>s.disabled&&s.lane===locks[p.id]))return p.name+'의 '+laneName(locks[p.id])+' 라인이 비활성 상태예요. 고정을 풀거나 라인을 활성화해주세요.';
-    if(locks[p.id]&&!p.stats.some(s=>s.lane===locks[p.id]))return p.name+'의 '+laneName(locks[p.id])+' 티어가 미등록이에요. 라인·티어를 등록하거나 고정을 해제해주세요.';
+    if(locks[p.id]&&(!LANES.some(l=>l.id===locks[p.id])||!available(p,locks[p.id],options.mode)))
+      return p.name+'의 '+laneName(locks[p.id])+(options.mode==='strict'?' 라인이 주·부라인이 아니에요. 고정을 풀어주세요.':' 티어가 미등록이에요. 라인·티어를 등록하거나 고정을 해제해주세요.');
     if(teamLocks[p.id]&&!['blue','red'].includes(teamLocks[p.id]))return p.name+'의 팀 고정을 확인해주세요.';
   }
   for(const lane of LANES){const fixed=players.filter(p=>locks[p.id]===lane.id);if(fixed.length>2)return lane.name+'에 세 명 이상 고정됐어요. 양 팀에 한 명씩 배치할 수 있도록 고정을 풀어주세요.';}
@@ -154,7 +169,8 @@ export function arrangementError(result, options = {}) {
   for(const color of ['blue','red'])for(const [i,entry] of result[color].entries()){
     const p=entry.player,lane=LANES[i].id;
     if(p.stats.some(s=>s.lane===lane&&s.disabled))return p.name+'의 '+laneName(lane)+' 라인은 비활성 상태예요.';
-    if(!p.stats.some(s=>s.lane===lane))return p.name+'의 '+laneName(lane)+' 티어가 미등록이에요. 멤버 정보에서 라인·티어를 등록해주세요.';
+    if(options.mode==='strict'&&roleFor(p,lane)==='fill')return p.name+'의 '+laneName(lane)+' 라인은 주·부라인이 아니에요.';
+    if(!available(p,lane,options.mode)&&!(!options.mode&&entry.stat?.estimated))return p.name+'의 '+laneName(lane)+' 티어가 미등록이에요. 멤버 정보에서 라인·티어를 등록해주세요.';
     if(entry.lane!==lane||entry.stat?.lane!==lane)return p.name+'의 배치 라인과 티어를 확인해주세요.';
     if(options.locks?.[p.id]&&options.locks[p.id]!==lane)return p.name+'님은 '+laneName(options.locks[p.id])+' 고정이에요. 고정을 해제한 뒤 교환해주세요.';
     if(options.teamLocks?.[p.id]&&options.teamLocks[p.id]!==color)return p.name+'님은 '+(options.teamLocks[p.id]==='blue'?'블루':'레드')+' 팀 고정이에요. 고정을 해제한 뒤 교환해주세요.';
@@ -169,7 +185,9 @@ export function arrangementError(result, options = {}) {
 function checkedArrangement(result, options) {
   const next={...result,blue:[],red:[]};
   for(const color of ['blue','red'])next[color]=result[color].map((entry,i)=>{
-    const lane=LANES[i].id,stat=entry.player.stats.find(s=>s.lane===lane);
+    const lane=LANES[i].id,stat=laneStat(entry.player,lane,options);
+    if(!stat&&entry.player.stats.some(s=>s.lane===lane&&s.disabled))throw Error(entry.player.name+'의 '+laneName(lane)+' 라인은 비활성 상태예요.');
+    if(!stat&&options.mode==='strict')throw Error(entry.player.name+'의 주·부라인으로만 교환할 수 있어요.');
     if(!stat){const error=new Error(entry.player.name+'의 '+laneName(lane)+' 티어가 미등록이에요. 멤버 정보에서 라인·티어를 등록해주세요.');error.playerId=entry.player.id;throw error;}
     return {...entry,lane,stat};
   });

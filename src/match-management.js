@@ -1,4 +1,4 @@
-import {LANES,validatePlayer,summarize} from './domain.js';
+import {LANES,validatePlayer,summarize,laneStat} from './domain.js';
 import {requireActiveMatch,isDeletedMatch} from './match-stats.js';
 const clone=value=>JSON.parse(JSON.stringify(value));
 
@@ -8,7 +8,7 @@ export function requireDeletedMatch(match) {
   return match;
 }
 
-export function createRematchDraft(match, roster, mode='balance',synergy) {
+export function createRematchDraft(match, roster, mode='balance',synergy,estimates) {
   requireActiveMatch(match);
   if(!['blue','red'].every(c=>Array.isArray(match[c])&&match[c].length===5))throw new Error('기존 경기 참가자 정보를 확인해주세요.');
   const snapshots=[...match.blue,...match.red];
@@ -19,8 +19,9 @@ export function createRematchDraft(match, roster, mode='balance',synergy) {
     const player=players.get(entry.player.id),lane=LANES[i].id;
     if(!player||player.archived){issues.push((player?.name||entry.player.name)+'은 명단에 없거나 보관된 멤버예요. 멤버를 복원해주세요.');return null;}
     if(validatePlayer(player)){issues.push(player.name+'의 멤버 정보를 먼저 확인해주세요.');return null;}
-    const stat=player.stats.find(s=>s.lane===lane);
-    if(stat?.disabled){issues.push(player.name+'의 '+LANES[i].name+' 라인이 비활성 상태예요. 다시 활성화한 뒤 재편성해주세요.');return null;}
+    const stat=laneStat(player,lane,{mode,estimates});
+    if(player.stats.some(s=>s.lane===lane&&s.disabled)){issues.push(player.name+'의 '+LANES[i].name+' 라인이 비활성 상태예요. 다시 활성화한 뒤 재편성해주세요.');return null;}
+    if(!stat&&mode==='strict'){issues.push(player.name+'의 '+LANES[i].name+'은 주·부라인이 아니에요. 자동 배정을 허용해주세요.');return null;}
     if(!stat){issues.push(player.name+'의 '+LANES[i].name+' 라인·티어를 먼저 등록해주세요.');return null;}
     return {player:clone(player),stat:clone(stat),lane,index:roster.findIndex(p=>p.id===player.id)};
   });

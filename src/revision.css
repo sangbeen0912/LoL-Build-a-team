@@ -153,3 +153,17 @@ body .desk .league .skill-box{padding:14px}
  .desk .league-day>button[data-action=daily-recap]{font-size:11px}
 }
 @media(max-width:400px){.honors .atlas{grid-template-columns:repeat(4,minmax(0,1fr))}}
+/* Primary and secondary lanes */
+.lane-choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:16px 0 6px}
+.lane-choices label{font-weight:700;font-size:13px;min-width:0}
+.lane-choices select{display:block;margin-top:6px;width:100%;min-width:0;text-overflow:ellipsis}
+.fill-preview{font-size:12px;line-height:1.6;padding:8px 0;color:#aebcd2}
+.fill-preview summary{cursor:pointer;color:#9bbcff}
+.lane-kind{margin-inline:3px;font-weight:800;font-size:10px}
+.assignment-summary{padding:10px 12px;margin:10px 0;background:#172235;border:1px solid #2d405b;border-radius:7px;display:flex;gap:6px 14px;flex-wrap:wrap;align-items:center;font-size:12px}
+.assignment-summary small{width:100%;color:#b4c1d5}
+.power .assign-kind{display:block;white-space:nowrap;font-weight:700;font-style:normal;font-size:10px;line-height:1.4}
+.assign-kind.primary,.lane-kind.primary,.assignment-summary .primary{color:#86c1ff;background:transparent}
+.assign-kind.secondary,.lane-kind.secondary,.assignment-summary .secondary{color:#6edac5}
+.assign-kind.fill,.assignment-summary .fill{color:#ffc36b}
+@media(max-width:540px){.lane-choices{gap:6px}.lane-choices select{padding-inline:5px;font-size:12px}.assignment-summary{gap:5px 10px}.assignment-summary b{width:100%}}

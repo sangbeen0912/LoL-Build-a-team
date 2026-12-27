@@ -1,4 +1,4 @@
-import {points,TIERS,LANES,buildTeams} from './domain.js';
+import {points,TIERS,LANES,buildTeams,laneStats} from './domain.js';
 
 import {chance,trend,laneAdjustment,trackDuos} from './rating-model.js';
 
@@ -163,6 +163,12 @@ export function rated(players,period,setting='auto'){
     const rating=currentRating(period,p.id,raw).score;
     return {...raw,adjusted:Math.round((points(raw)*(100-weight)+rating*weight)*2/100)/2};
   })}));
+}
+// Estimate only in temporary draft data. Apply the usual lane-specific season
+// adjustment to each estimate, never write estimated tiers back to the roster.
+export function laneEstimates(players,period,setting='auto'){
+  const missing=players.map(p=>({...p,stats:laneStats(p,{mode:'ranked'}).filter(s=>s.estimated)}));
+  return Object.fromEntries(rated(missing,period,setting).map(p=>[p.id,Object.fromEntries(p.stats.map(s=>[s.lane,s]))]));
 }
 export function earnedTitles(player,definitions=[]){
   return definitions.filter(item=>item.unlocked(player)).map(item=>item.name);
