@@ -1,6 +1,6 @@
 import {points,TIERS,LANES,buildTeams,laneStats} from './domain.js';
 
-import {chance,trend,laneAdjustment,trackDuos} from './rating-model.js';
+import {chance,trend,laneAdjustment,trackDuos,confidenceCarry,boundedChange} from './rating-model.js';
 
 export const dayKey=t=>new Date(t+32400000).toISOString().slice(0,10);
 export function divisions(events=[]){
@@ -19,11 +19,11 @@ export function tierName(n){
 }
 // Results use the game's ordinal. Team building uses completed games only.
 export function ratingBand(games){
-  if(games===0)return {weight:0,base:50};
-  if(games<=5)return {weight:40,base:50};
-  if(games<=10)return {weight:60,base:40};
-  if(games<=20)return {weight:80,base:30};
-  return {weight:90,base:25};
+  if(games===0)return {weight:0,base:60};
+  if(games<=5)return {weight:40,base:60};
+  if(games<=10)return {weight:60,base:50};
+  if(games<=20)return {weight:80,base:40};
+  return {weight:90,base:35};
 }
 
 export function appliedWeight(period,id,lane,setting='auto'){
@@ -51,17 +51,13 @@ function recordPair(map,other,won){
 export function computeLeague(matches,events=[],corrections=[]){
   const periods=divisions(events),changes=new Map(),details=new Map();
   const ordered=matches.filter(m=>!m.deleted).sort((a,b)=>a.createdAt-b.createdAt||a.id.localeCompare(b.id));
-  let previous=new Map(),legacyRows=new Map(),cursor=0;
+  let previous=new Map(),cursor=0;
   for(const period of periods){
     const rows=new Map(),records=[],base=new Map();
     const trust=new Map(),seeds=new Map(),synergy=[];
-    // Old snapshots carried only offsets for lanes with a completed result.
-    const legacyBase=new Map();
-    for(const [key,r] of legacyRows)legacyBase.set(key,Math.round(r.offset*period.carry/100));
-    if(!period.off)legacyRows=rows;
     const next=new Map();
     if(!period.off)for(const [key,r] of previous){
-      const count=Math.floor(r.confidence/2);
+      const count=Math.floor(r.confidence*confidenceCarry/100);
       if(count)trust.set(key,count);
       if(period.carry&&r.score!=null){
         const fraction=(r.fraction??1)*period.carry/100;
@@ -98,7 +94,7 @@ export function computeLeague(matches,events=[],corrections=[]){
         const lane=LANES[i].id,id=p.player.id,key=id+'/'+lane;
         if(!rows.has(key)){
           const raw=points({...p.stat,adjusted:undefined});
-          const initial=adjustments.get(key)??(m.metrics?.ratingVersion===2?seedScore(seeds.get(key),raw):raw+(legacyBase.get(key)||0));
+          const initial=adjustments.get(key)??seedScore(seeds.get(key),raw);
           rows.set(key,{id,lane,name:p.player.name,initial,raw,score:initial,wins:0,games:0,samples:[],inherited:trust.get(key)||0,series:[initial],duos:new Map(duoLanes[lane].map(role=>[role,new Map()])),foes:new Map(),picks:new Map()});
         }
         const row=rows.get(key);
@@ -109,20 +105,21 @@ export function computeLeague(matches,events=[],corrections=[]){
       const winner=m.result==='blue'?0:1;
       const difficulty=Math.round(10*Math.tanh((totals[1-winner]-totals[winner])/1000));
       const delta=new Map(),breakdown=new Map();
-      const enhanced=m.metrics?.ratingVersion===2;
+      // Replay every snapshot with the same rules, including those predating ratingVersion.
       // Freeze both sides before updating either team.
       const scores=sides.map(team=>team.map(r=>r.score));
       if(!period.off)sides.forEach((team,i)=>trackDuos(synergy,team,Number(i===winner)-chance(totals[i]-totals[1-i])));
       sides.forEach((team,i)=>team.forEach((r,position)=>{
         const won=i===winner,sign=won?1:-1;
         const opponent=scores[1-i][position],gap=opponent-r.score;
-        const ordinal=r.games+1+(enhanced?r.inherited:0);
+        const ordinal=r.games+1+r.inherited;
         const base=sign*ratingBand(ordinal).base,teamDelta=sign*difficulty;
-        const lane=enhanced?laneAdjustment(gap):0;
-        const bias=enhanced?trend(r.samples):0;
+        const lane=laneAdjustment(gap);
+        const bias=trend(r.samples);
         const form=sign*bias>0?bias:0;
-        const d=period.off?0:base+teamDelta+lane+form;
-        breakdown.set(r.id,{before:r.score,after:r.score+d,base,teamDelta,lane,form,ordinal,opponent,enhanced});
+        const total=base+teamDelta+lane+form;
+        const d=period.off?0:boundedChange(won,total);
+        breakdown.set(r.id,{before:r.score,after:r.score+d,base,teamDelta,lane,form,limit:d-total,ordinal,opponent});
         const expected=chance((totals[i]-totals[1-i])*.7-gap*.6);
         r.samples.push(Number(won)-expected);
         if(r.samples.length>10)r.samples.shift();

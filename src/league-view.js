@@ -3,7 +3,7 @@ import {insightsView} from './insights.js';
 import {badge} from './title-view.js';
 import {championImage,championById} from './champions.js';
 import {LANES,laneName,points,tierLabel,tierKey} from './domain.js';
-import {chance,links,pairInfo,trend} from './rating-model.js';
+import {chance,links,pairInfo,trend,confidenceCarry,minChange,maxChange} from './rating-model.js';
 import {ratingBand,currentRating,tierName,standings,turns,dayKey} from './league.js';
 
 const esc=v=>String(v).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
@@ -118,15 +118,14 @@ export function forecast(result,period,enabled=true){
 export function scoreDetails(match,league){
   const items=league.details.get(match.id);
   if(!items)return '';
-  const modern=match.metrics?.ratingVersion===2;
   return `<details class="point-log"><summary>점수 변동 상세 내역</summary>
-    <p>${modern?'기본 점수는 이월 신뢰도를 포함한 라인별 경기 수로 정해요. 폼은 이번 경기 전의 예상 대비 성적이에요.':'업데이트 전 확정된 경기라 기존 계산 방식을 유지해요.'} 개인 활약도는 점수에 반영되지 않아요.</p>
-    <div><table><thead><tr><th>멤버</th><th>기본</th><th>팀 전력</th><th>맞라인</th><th>폼</th><th>증감</th><th>내전 점수</th></tr></thead>
+    <p>이월 경기 수를 포함한 라인별 전적으로 기본 점수를 정해요. 가속은 경기 전 예상 대비 승패에 따른 추가 보정이에요. 최종 증감 폭이 ${minChange}~${maxChange}점이 되도록 조정해요. 개인 활약도는 반영하지 않아요.</p>
+    <div><table><thead><tr><th>멤버</th><th>기본</th><th>팀 전력</th><th>맞라인</th><th>가속</th><th>상하한 조정</th><th>증감</th><th>내전 점수</th></tr></thead>
     <tbody>${['blue','red'].flatMap(side=>match[side].map(({player},i)=>{
       const x=items.get(player.id);if(!x)return '';
       return `<tr><th class="${side==='blue'?'sky':'rose'}">${esc(player.name)} <small>${LANES[i].name}</small></th>
         <td title="신뢰도 ${x.ordinal}전 기준">${signed(x.base)}</td><td>${signed(x.teamDelta)}</td>
-        <td title="맞상대 ${x.opponent}점">${modern?signed(x.lane):'—'}</td><td>${modern?signed(x.form):'—'}</td>
+        <td title="맞상대 ${x.opponent}점">${signed(x.lane)}</td><td>${signed(x.form)}</td><td>${signed(x.limit)}</td>
         <td class="${x.after>x.before?'sky':'rose'}">${signed(x.after-x.before)}</td><td>${x.before} → ${x.after}</td></tr>`;
     })).join('')}</tbody></table></div></details>`;
 }
@@ -149,7 +148,7 @@ function formChart(recent){
 }
 function trustText(row){
   const bias=trend(row.samples),count=row.games+row.inherited;
-  const label=row.samples.length<5?'폼 분석 중':bias>0?'과소평가 추정 · 승리 시 +'+bias+'점':bias<0?'과대평가 추정 · 패배 시 '+bias+'점':'예상 범위';
+  const label=row.samples.length<5?'승패 추세 분석 중':bias>0?'과소평가 추정 · 승리 시 추가 +'+bias+'점':bias<0?'과대평가 추정 · 패배 시 추가 '+bias+'점':'예상 범위';
   return `<p class="trust-note">신뢰도 ${count}전 기준 (이월 ${row.inherited}전) · 자동 반영 ${ratingBand(count).weight}% · ${label}</p>`;
 }
 
@@ -165,7 +164,7 @@ function recentForm(period,p,lane){
 export function seasonControls(league,admin,open=false){
   const current=league.periods.at(-1);
   const running=league.periods.length%2===0;
-  return `${admin?`<details ${open?'open':''}><summary>시즌 관리 · 현재 ${esc(current.name)}</summary>${league.periods.length===1?'<p>다음 시즌 시작과 동시에 시즌 1이 종료돼요.</p>':''}<p class="note">시즌 전적은 새로 시작하며 신뢰도는 라인별 경기 수의 50%를 이월해요. 점수 100% 유지 시 수동 보정까지 포함한 최종 내전 점수로 시작해요.</p><div class="league-row">${running?button('season-end','현재 시즌 종료'):`<input id="season-name" maxlength="24" placeholder="새 시즌 이름" aria-label="새 시즌 이름"><select id="carry" aria-label="이전 시즌 보정분"><option value="0">보정 초기화</option><option value="50">보정 50% 유지</option><option value="100">보정 100% 유지</option></select>`+button('season-start','시즌 시작')}</div></details>`:''}`;
+  return `${admin?`<details ${open?'open':''}><summary>시즌 관리 · 현재 ${esc(current.name)}</summary>${league.periods.length===1?'<p>다음 시즌 시작과 동시에 시즌 1이 종료돼요.</p>':''}<p class="note">시즌 전적은 새로 시작하며 라인별 신뢰도 경기 수의 ${confidenceCarry}%를 이월해요. 점수 100% 유지 시 수동 보정까지 포함한 최종 내전 점수로 시작해요.</p><div class="league-row">${running?button('season-end','현재 시즌 종료'):`<input id="season-name" maxlength="24" placeholder="새 시즌 이름" aria-label="새 시즌 이름"><select id="carry" aria-label="이전 시즌 보정분"><option value="0">보정 초기화</option><option value="50">보정 50% 유지</option><option value="100">보정 100% 유지</option></select>`+button('season-start','시즌 시작')}</div></details>`:''}`;
 }
 function laneSummary(period,id,profile){
   return `<table class="sheet lane-summary"><thead><tr><th>라인</th><th>등록 티어</th><th>내전 티어</th><th>전적</th><th>승률</th></tr></thead>

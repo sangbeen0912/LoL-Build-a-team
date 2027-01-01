@@ -8,6 +8,7 @@ import {scoreDetail,scoreLabel} from './score-view.js';
 import {collectTitles,customKey,describe} from './titles.js';
 import {badge,collection,titleAdmin} from './title-view.js';
 import {releaseCorrections} from './rating-patch.js';
+import {confidenceCarry,minChange,maxChange,maxTrend} from './rating-model.js';
 import {tierName,standings,appliedWeight,ratingBand,currentRating,computeLeague,dayKey,rated,draftOptions} from './league.js';
 import {forecast,scoreDetails,playerCard,seasonControls,leaguePage,dateList,plot,drafting} from './league-view.js';
 import {MAX_TEAM_PAIRS,readTeamPairs,pruneTeamPairs} from './team-conditions.js';
@@ -500,10 +501,11 @@ function teamPage(){
   <select id="rating-weight" ${league.periods.at(-1).off?'disabled':''}><option value="auto" ${weight==='auto'&&!league.periods.at(-1).off?'selected':''}>자동 · 라인별 경기 수</option>${Array.from({length:11},(_,i)=>i*10).map(n=>`<option value="${n}" ${n===(league.periods.at(-1).off?0:weight)?'selected':''}>${n===0?'등록 티어만':n===100?'내전 티어만':'등록 '+(100-n)+'% + 내전 '+n+'%'}</option>`).join('')}</select></label>
   <p>${league.periods.at(-1).off?'비시즌에는 등록 티어만 적용해요.':weight==='auto'?'이월 신뢰도와 이번 시즌 라인별 전적을 합쳐 내전 티어를 최대 90% 반영해요.':'직접 지정한 비율로 편성해요. 전적과 이월 점수가 모두 없으면 등록 티어만 사용해요.'}</p>
   <details class="rating-guide"><summary>경기 수별 보정 기준</summary>
-  <p>이전 시즌의 라인별 신뢰도 경기 수는 절반을 이월해요. 소수점은 버리고 이번 경기부터 기본 증감에 합산해요.</p>
+  <p>이전 시즌의 라인별 신뢰도 경기 수는 ${confidenceCarry}%만 이월하고 소수점은 버려요. 시즌 점수 이월률은 별도로 적용해요.</p>
   <table><thead><tr><th>라인 전적</th><th>내전 반영</th><th>기본 증감</th></tr></thead>
   <tbody>${[[0,'0전'],[1,'1~5전'],[6,'6~10전'],[11,'11~20전'],[21,'21전 이상']].map(([n,label])=>`<tr><td>${label}</td><td>${ratingBand(n).weight}%</td><td>${n?'±'+ratingBand(n).base+'점':'—'}</td></tr>`).join('')}</tbody></table>
-  <p>상대 팀 전력은 최대 ±10점, 맞라인 티어 차이는 최대 ±7점 반영해요. 같은 라인에서 최근 5~10경기 성적이 예상 승률과 20%p 이상 차이 나면 과소평가 시 승리, 과대평가 시 패배에 최대 5점을 더 반영해요. 활약도는 제외하며 수동 비율은 편성에만 적용돼요.</p></details>
+  <p>상대 팀 전력은 최대 ±10점, 맞라인 티어 차이는 최대 ±7점 반영해요. 같은 라인의 직전 5~10경기 승률이 예상보다 20%p 이상 높으면 승리 시, 낮으면 패배 시 4~${maxTrend}점 더 변동해요.</p>
+  <p>최종 증감 폭은 ${minChange}~${maxChange}점이에요. 비시즌에는 변동이 없어요. 개인 활약도는 제외하며 수동 반영 비율은 편성에만 적용돼요.</p></details>
 </div></div><div>${queueControls(mode)}
   <hr class="divider"/><details class="fold"><summary>같은 팀·다른 팀 조건 ${icon('plus','small')}</summary>${pairControls('different','서로 다른 팀',different)}${pairControls('same','같은 팀',same)}</details></div></section>
   <div class="lp-builder">${lobbyView({...lobbyContext(),start})}

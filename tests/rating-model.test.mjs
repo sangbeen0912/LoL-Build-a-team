@@ -12,24 +12,22 @@ const top=team.blue[0],id=top.player.id,key=id+'/top';
 const game=(n,result='blue')=>({...createPendingMatch(team,{createdAt:n,id:String(n)}),result});
 const games=Array.from({length:14},(_,i)=>game(i+1));
 
-test('old matches remain on original formula and rating breakdown adds up for every player',()=>{
+test('old and new matches replay the same formula and rating breakdown adds up for every player',()=>{
   const old=games.map(m=>({...m,metrics:team.metrics}));
   const snapshots=structuredClone(old);
   const league=computeLeague([...old,game(15)]);
   assert.deepEqual(old,snapshots);
-  for(const m of old){
-    assert.deepEqual(league.changes.get(m.id),computeLeague(old).changes.get(m.id));
-    for(const x of league.details.get(m.id).values()){
-      assert.equal(x.lane,0);assert.equal(x.form,0);
-    }
-  }
+  const modern=computeLeague([...games,game(15)]);
+  assert.deepEqual(league.changes,modern.changes);
+  assert.deepEqual(league.details,modern.details);
+  assert.ok(league.details.get('6').get(id).form>0);
   for(const [mid,details] of league.details)for(const [p,x] of details){
     const d=league.changes.get(mid).get(p);
-    assert.equal(d,x.base+x.teamDelta+x.lane+x.form);
+    assert.equal(d,x.base+x.teamDelta+x.lane+x.form+x.limit);
     assert.equal(d,x.after-x.before);
     assert.equal(Math.sign(x.base),Math.sign(d));
   }
-  assert.match(scoreDetails(old[0],league),/기존 계산/);
+  assert.match(scoreDetails(old[0],league),/상하한 조정/);
   assert.match(scoreDetails(game(15),league),/맞라인/);
   assert.deepEqual(computeLeague(games).changes,computeLeague(games.map(m=>({...m,analysis:'ignored'}))).changes);
 });
@@ -53,17 +51,17 @@ test('lane and form bonuses use pregame differences and only accelerate matching
   assert.equal(removed.periods[0].synergy[0].get(id).get(team.blue[1].player.id).games,4);
 });
 
-test('confidence carries by half through offseason independently of tier carry',()=>{
+test('confidence carries by one quarter through offseason independently of tier carry',()=>{
   for(const carry of [0,50,100]){
     const events=[{at:15,name:'A',carry:100},{at:16,name:'',carry:0},{at:18,name:'B',carry}];
     const league=computeLeague([...games,game(15),game(17)],events);
     const [first,a,off,b]=league.periods;
-    assert.equal(a.trust.get(key),7);
+    assert.equal(a.trust.get(key),3);
     assert.equal(a.rows.get(key).initial,first.rows.get(key).score);
-    assert.equal(league.details.get('15').get(id).base,40);
+    assert.equal(league.details.get('15').get(id).base,60);
     assert.equal(off.trust.size,0);
     assert.equal(b.rows.size,0);
-    assert.equal(b.trust.get(key),4);
+    assert.equal(b.trust.get(key),1);
     assert.equal(appliedWeight(b,id,'top'),40);
     assert.equal(appliedWeight(b,id,'top',0),0);
     const stat={lane:'top',tier:'실버',division:1};
@@ -106,4 +104,42 @@ test('synergy respects lane pairs, team locks and adjusted score priority',()=>{
   const html=playerCard(computeLeague(games).periods[0],top.player,'top',top.player);
   assert.match(html,/최근 10경기 폼/);
   assert.match(html,/신뢰도 14전/);
+});
+
+test('20 and 75 point limits apply symmetrically with transparent totals',()=>{
+  function mismatch(n,result){
+    const m=game(n,result);
+    for(const e of m.blue)e.stat={...e.stat,tier:'챌린저',lp:2000};
+    for(const e of m.red)e.stat={...e.stat,tier:'아이언',division:4};
+    return m;
+  }
+  const history=Array.from({length:21},(_,i)=>mismatch(i+1,'blue'));
+  const league=computeLeague(history);
+  const checks=[[league.details.get('21'),20,2],[computeLeague([mismatch(1,'red')]).details.get('1'),-75,2]];
+  for(const [details,d,cap] of checks){
+    for(const [side,sign] of [['blue',1],['red',-1]]){
+      for(const e of team[side]){
+        const row=details.get(e.player.id);
+        assert.equal(row.after-row.before,sign*d);
+        assert.equal(row.limit,sign*cap);
+        assert.equal(row.base+row.teamDelta+row.lane+row.form+row.limit,sign*d);
+      }
+    }
+  }
+});
+
+test('form scales from 4 to 10 and resets when a manual rating is applied',()=>{
+  for(const [diff,extra] of [[.19,0],[.2,4],[.3,6],[.5,10],[.8,10]]){
+    assert.equal(trend(Array(5).fill(diff)),extra);
+    assert.equal(trend(Array(10).fill(-diff)),extra===0?0:-extra);
+  }
+  const patch=[{id,lane:'top',score:2500,at:6}];
+  const before=structuredClone(games);
+  const result=computeLeague(games,[],patch);
+  const row=result.details.get('6').get(id);
+  assert.equal(row.before,2500);
+  assert.equal(row.form,0);
+  assert.deepEqual(before,games);
+  const changed=games.map(m=>({...m,championPicks:{[id]:'Ahri'},analysis:'unrelated',memo:'MVP'}));
+  assert.deepEqual(result.details,computeLeague(changed,[],patch).details);
 });

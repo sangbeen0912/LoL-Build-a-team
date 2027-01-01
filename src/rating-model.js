@@ -2,11 +2,20 @@
 export function chance(gap){
   return .5+.4*Math.tanh(gap/1000);
 }
+export const confidenceCarry=25;
+export const minChange=20,maxChange=75,maxTrend=10;
+
+// Score magnitudes are bounded after all adjustments, symmetrically for both sides.
+export function boundedChange(won,total){
+  const sign=won?1:-1;
+  return sign*Math.min(maxChange,Math.max(minChange,sign*total));
+}
 export function trend(samples){
   if(samples.length<5)return 0;
   const mean=samples.reduce((s,x)=>s+x,0)/samples.length;
-  if(Math.abs(mean)<.2)return 0;
-  return Math.sign(mean)*Math.min(5,Math.round(Math.abs(mean)*10));
+  // A 20 percentage-point deviation gives 4 points, 50 or more gives 10.
+  if(Math.abs(mean)+1e-12<.2)return 0;
+  return Math.sign(mean)*Math.min(maxTrend,Math.round(Math.abs(mean)*20));
 }
 export function laneAdjustment(gap){
   return Math.sign(gap)*Math.round(7*Math.tanh(Math.abs(gap)/500))||0;

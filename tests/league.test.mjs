@@ -11,7 +11,7 @@ const first=game(1),top=first.blue[0],key=top.player.id+'/top';
 const events=[{at:2,name:'A',carry:100},{at:4,name:'',carry:0},{at:6,name:'B',carry:50}];
 const replay=Array.from({length:22},(_,i)=>({...first,id:String(i+1),createdAt:i+1}));
 test('automatic weights use completed lane games and changes use the game ordinal',()=>{
-  for(const [games,weight,base] of [[0,0,50],[1,40,50],[5,40,50],[6,60,40],[10,60,40],[11,80,30],[20,80,30],[21,90,25],[22,90,25]]){
+  for(const [games,weight,base] of [[0,0,60],[1,40,60],[5,40,60],[6,60,50],[10,60,50],[11,80,40],[20,80,40],[21,90,35],[22,90,35]]){
     assert.deepEqual(ratingBand(games),{weight,base});
     const data=computeLeague(replay.slice(0,games).reverse()),period=data.periods[0];
     assert.equal(appliedWeight(period,top.player.id,'top'),weight);
@@ -26,16 +26,21 @@ test('automatic weights use completed lane games and changes use the game ordina
     const total=side=>first[side].reduce((sum,e)=>sum+period.rows.get(e.player.id+'/'+e.lane).series.at(-2),0);
     const difficulty=Math.round(10*Math.tanh((total('red')-total('blue'))/1000));
     const changes=data.changes.get(String(games));
-    assert.equal(changes.get(top.player.id),base+difficulty);
-    assert.equal(changes.get(first.red[0].player.id),-base-difficulty);
+    for(const [entry,sign] of [[top,1],[first.red[0],-1]]){
+      const x=data.details.get(String(games)).get(entry.player.id);
+      assert.equal(x.base,sign*base);
+      assert.equal(x.teamDelta,sign*difficulty);
+      assert.equal(changes.get(entry.player.id),sign*Math.min(75,Math.max(20,base+difficulty+sign*(x.lane+x.form))));
+    }
   }
 });
 test('a new teammate has a different base change in the same match',()=>{
   const last=structuredClone(replay[20]);
   last.blue[1].player.id='new';
   const data=computeLeague([...replay.slice(0,20),last]);
-  const delta=data.changes.get(last.id);
-  assert.equal(delta.get('new')-delta.get(top.player.id),25);
+  const details=data.details.get(last.id);
+  assert.equal(details.get('new').base,60);
+  assert.equal(details.get(top.player.id).base,35);
   assert.equal(appliedWeight(data.periods[0],'new','jungle'),40);
 });
 test('deleting, cancelling and restoring a result moves later matches between bands',()=>{
@@ -193,7 +198,7 @@ test('result replay preserves snapshots and ignores pending games',()=>{
   assert.equal(periods[0].rows.size,10);
   const delta=[...changes.get('1').values()];
   assert.equal(delta.reduce((s,n)=>s+n,0),0);
-  assert.ok(delta.every(n=>Math.abs(n)>=40&&Math.abs(n)<=60));
+  assert.ok(delta.every(n=>Math.abs(n)>=43&&Math.abs(n)<=75));
   assert.ok(periods[0].rows.get(key).offset>0);
   assert.ok(computeLeague([game(1,'red')]).periods[0].rows.get(key).offset<0);
 });
