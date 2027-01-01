@@ -1,3 +1,4 @@
+import {deepView} from './book-view.js';
 import {insightsView} from './insights.js';
 import {badge} from './title-view.js';
 import {championImage,championById} from './champions.js';
@@ -193,7 +194,7 @@ export function playerCard(period,person,lane,profile,relationships,tab="overvie
     <div class="recent-form">${recentForm(period,p,lane)}</div>
     <p>모스트 3　${seasonPicks(p)}</p>
     ${relationships||self?'':`<div class="segments card-pages">${[['overview','종합'],['skill','실력 분석'],['champ','챔피언']].map(([k,v])=>`<button data-action="card-tab" data-value="${k}" aria-pressed="${tab===k}">${v}</button>`).join('')}</div>`}
-    <div ${!relationships&&tab==='skill'?'':'hidden'}>${insightsView(period,p.id,lane,profile)}</div>
+    <div ${!relationships&&tab==='skill'?'':'hidden'}>${!relationships&&tab==='skill'?insightsView(period,p.id,lane,profile)+deepView(period,p.id,lane):''}</div>
     <div ${!relationships&&tab==='champ'?'':'hidden'}>${championRows(period,p,lane)||'<p>기록된 챔피언이 없어요.</p>'}</div>
     <div ${!relationships&&tab==='overview'?'':'hidden'}>
 
